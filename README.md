@@ -31,6 +31,11 @@
 - [Single File Component Usage](#single-file-component-usage)
 - [Emits](#emits)
 - [Props](#props)
+- [Counting up](#counting-up)
+- [Nuxt and server-side rendering](#nuxt-and-server-side-rendering)
+- [Usage from a CDN](#usage-from-a-cdn)
+- [TypeScript](#typescript)
+- [Development](#development)
 - [References](#references)
 - [Requirements](#requirements)
 - [License](#license)
@@ -87,7 +92,32 @@ export default {
 
 | Name | Description | 
 | --- | --- |
-| timeElapsed | event that created when the time came | 
+| timeElapsed | emitted once when the countdown reaches zero, or when `stop` is set while time is left | 
+
+`timeElapsed` is not emitted when the deadline has already passed at the moment the component is mounted. If you need to know that, compare the deadline with the current time yourself:
+
+```vue
+<template>
+  <Countdown v-if="!expired" :deadlineISO="deadline" @timeElapsed="expired = true" />
+  <p v-else>Time is up!</p>
+</template>
+
+<script>
+import {Countdown} from 'vue3-flip-countdown'
+export default {
+  components: {
+    Countdown
+  },
+  data() {
+    const deadline = '2030-12-31T23:59:59.000Z'
+    return {
+      deadline,
+      expired: new Date(deadline) <= new Date(),
+    }
+  }
+}
+</script>
+```
 
 ## Props
 
@@ -98,6 +128,7 @@ export default {
 | deadlineDate | Date |  | 
 | countdownSize | String | 3rem | 
 | labelSize | String | 1.2rem | 
+| countUp | Boolean | false |
 | flipAnimation | Boolean | true |
 | mainColor | String | '#EC685C' |
 | secondFlipColor | String | props.mainColor | 
@@ -112,7 +143,70 @@ export default {
 | showSeconds | Boolean | true |
 | labels | Object | {days: 'Days',hours: 'Hours',minutes: 'Minutes',seconds: 'Seconds',} |
 
+Use one of `deadlineISO`, `deadlineDate` or `deadline`. If more than one is given, `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
 
+The props can change while the component is on the page. When the deadline changes, the cards flip to the new time.
+
+## Counting up
+
+With `countUp` the component shows the time that has passed since the deadline, instead of the time that is left until it. Before the deadline it shows zeros.
+
+```vue
+<Countdown deadlineISO="2021-11-16T00:00:00.000Z" countUp />
+```
+
+## Nuxt and server-side rendering
+
+The time left depends on the clock of the visitor, so render the component on the client:
+
+```vue
+<template>
+  <ClientOnly>
+    <Countdown deadline="2030-12-31 23:59:59" />
+  </ClientOnly>
+</template>
+
+<script setup>
+import { Countdown } from 'vue3-flip-countdown'
+</script>
+```
+
+Without `<ClientOnly>` the server renders the cards with `00` and the browser flips them to the time left. The styles are added by JavaScript, so in that case also load the stylesheet to have the cards styled before the page becomes interactive:
+
+```js
+// nuxt.config.js
+export default defineNuxtConfig({
+  css: ['vue3-flip-countdown/dist/vue3-flip-countdown.css'],
+})
+```
+
+## Usage from a CDN
+
+```html
+<script src="https://unpkg.com/vue@3"></script>
+<script src="https://unpkg.com/vue3-flip-countdown"></script>
+
+<div id="app">
+  <vue3-flip-countdown deadline="2030-12-31 23:59:59"></vue3-flip-countdown>
+</div>
+
+<script>
+  Vue.createApp({}).use(window['vue3-flip-countdown']).mount('#app')
+</script>
+```
+
+## TypeScript
+
+Type declarations are included, no `declare module` is needed.
+
+## Development
+
+```
+npm install
+npm test
+```
+
+`npm test` builds `dist` and runs the tests in `tests`. `npm run build` only builds.
 
 # References
 
@@ -122,8 +216,8 @@ export default {
 
 ## Requirements
 
-- [Vue](https://vuejs.org/) version **3.x.x**
+- [Vue](https://vuejs.org/) version **3.2** or newer
 
 ## License
 
-[MIT](https://choosealicense.com/licenses/mit/) Copyright (c) 2021, [Emre Coşkunçay](https://github.com/coskuncayemre)
+[MIT](https://choosealicense.com/licenses/mit/) Copyright (c) 2021, [Emre Coşkunçay](https://github.com/coskuncay)
