@@ -1,15 +1,15 @@
 {
   "name": "vue3-flip-countdown",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Countdown timer with Flip Animation for Vue 3.x",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/coskuncayemre/vue3-flip-countdown.git"
+    "url": "git+https://github.com/coskuncay/vue3-flip-countdown.git"
   },
   "bugs": {
-    "url": "https://github.com/coskuncayemre/vue3-flip-countdown/issues"
+    "url": "https://github.com/coskuncay/vue3-flip-countdown/issues"
   },
-  "homepage": "https://github.com/coskuncayemre/vue3-flip-countdown#readme",
+  "homepage": "https://github.com/coskuncay/vue3-flip-countdown#readme",
   "keywords": [
     "vue3",
     "javascript",
@@ -24,44 +24,29 @@
   "license": "MIT",
   "private": false,
   "main": "dist/vue3-flip-countdown.common.js",
+  "module": "dist/vue3-flip-countdown.esm.js",
+  "unpkg": "dist/vue3-flip-countdown.umd.min.js",
+  "jsdelivr": "dist/vue3-flip-countdown.umd.min.js",
+  "types": "types/index.d.ts",
+  "files": [
+    "dist",
+    "types"
+  ],
   "scripts": {
-    "serve": "vue-cli-service serve",
-    "build": "vue-cli-service build --target lib --name vue3-flip-countdown src/index.js",
-    "lint": "vue-cli-service lint"
+    "build": "rollup -c",
+    "test": "npm run build && node --test",
+    "prepublishOnly": "npm test"
   },
-  "dependencies": {
-    "vue": "^3.0.0"
+  "peerDependencies": {
+    "vue": "^3.2.0"
   },
   "devDependencies": {
-    "@vue/cli-plugin-babel": "~4.5.0",
-    "@vue/cli-plugin-eslint": "~4.5.0",
-    "@vue/cli-service": "~4.5.0",
-    "@vue/compiler-sfc": "~3.0.0",
-    "babel-eslint": "^10.1.0",
-    "eslint": "^6.7.2",
-    "eslint-plugin-vue": "^7.0.0",
+    "@vue/compiler-sfc": "3.2.47",
+    "acorn": "^8.19.2",
+    "esbuild": "^0.28.2",
+    "jsdom": "^29.1.1",
     "less": "^4.1.2",
-    "less-loader": "^5.0.0",
-    "moment": "^2.29.1",
-    "sass-loader": "^10.1.1"
-  },
-  "eslintConfig": {
-    "root": true,
-    "env": {
-      "node": true
-    },
-    "extends": [
-      "plugin:vue/vue3-essential",
-      "eslint:recommended"
-    ],
-    "parserOptions": {
-      "parser": "babel-eslint"
-    },
-    "rules": {}
-  },
-  "browserslist": [
-    "> 1%",
-    "last 2 versions",
-    "not dead"
-  ]
+    "rollup": "^4.71.1",
+    "vue": "^3.5.48"
+  }
 }

@@ -1,13 +1,13 @@
 <template>
-<div class="flip-clock">
-    <template v-for="data in timeData" :key="data.label">
+<div class="flip-clock" ref="root" :style="cssVars">
+    <template v-for="(data, idx) in timeData" :key="idx">
         <span class="flip-clock__piece" :id="data.elementId" v-show="data.show">
             <div v-if="flipAnimation">
                 <span class="flip-clock__card flip-card" :style="countdownSize ? `font-size:${countdownSize}` : ''">
-                    <b class="flip-card__top">{{twoDigits(data.current)}}</b>
-                    <b class="flip-card__bottom" :data-value="twoDigits(data.current)"></b>
-                    <b class="flip-card__back" :data-value="twoDigits(data.previous)"></b>
-                    <b class="flip-card__back-bottom" :data-value="twoDigits(data.previous)"></b>
+                    <b :class="cardClass('flip-card__top', idx)">{{twoDigits(data.current)}}</b>
+                    <b :class="cardClass('flip-card__bottom', idx)" :data-value="twoDigits(data.current)"></b>
+                    <b :class="cardClass('flip-card__back', idx)" :data-value="twoDigits(data.previous)"></b>
+                    <b :class="cardClass('flip-card__back-bottom', idx)" :data-value="twoDigits(data.previous)"></b>
                 </span>
             </div>
             <div v-else>
@@ -22,6 +22,7 @@
 <script>
 import {
     computed,
+    getCurrentInstance,
     onBeforeMount,
     onMounted,
     onUnmounted,
@@ -30,9 +31,24 @@ import {
     watch
 } from 'vue'
 
-import moment from "moment";
-const fmt = "YYYY-MM-DD HH:mm:ss";
-const uuidv4 = require('uuid/v4');
+const units = ['days', 'hours', 'minutes', 'seconds'];
+
+const pad = (value) => (value < 10 ? '0' : '') + value;
+
+// Formats a date as "YYYY-MM-DD HH:mm:ss" in local time, the format of the `deadline` prop.
+const formatDeadline = (d) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+// The default deadline is 32 days and 10 seconds after this module was loaded.
+const defaultDeadline = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 32);
+    d.setTime(d.getTime() + 10 * 1000);
+    return formatDeadline(d);
+};
+
+let instances = 0;
+const uniqueId = () => `${Math.random().toString(36).slice(2, 10)}-${++instances}`;
 
 export default {
     name: 'vue3-flip-countdown',
@@ -40,10 +56,10 @@ export default {
     setup(props, {
         emit
     }) {
-        const uuid = uuidv4();
         const {
             deadline,
             stop,
+            countUp,
             showDays,
             showHours,
             showMinutes,
@@ -53,6 +69,11 @@ export default {
             deadlineISO
         } = toRefs(props);
 
+        // True when this instance takes over markup that was rendered on the server.
+        const instance = getCurrentInstance();
+        const hydrating = !!(instance && instance.vnode && instance.vnode.el);
+
+        const root = ref(null);
         let now = ref(Math.trunc(new Date().getTime() / 1000));
         let date = ref(null);
         let interval = ref(null);
@@ -62,37 +83,45 @@ export default {
                 current: 0,
                 previous: 0,
                 label: labels.value.days,
-                elementId: 'flip-card-days-' + uuid,
+                elementId: undefined,
                 show: showDays.value,
             },
             {
                 current: 0,
                 previous: 0,
                 label: labels.value.hours,
-                elementId: 'flip-card-hours-' + uuid,
+                elementId: undefined,
                 show: showHours.value,
             },
             {
                 current: 0,
                 previous: 0,
                 label: labels.value.minutes,
-                elementId: 'flip-card-minutes-' + uuid,
+                elementId: undefined,
                 show: showMinutes.value,
             },
             {
                 current: 0,
                 previous: 0,
                 label: labels.value.seconds,
-                elementId: 'flip-card-seconds-' + uuid,
+                elementId: undefined,
                 show: showSeconds.value,
             },
         ]);
 
-        const updateAllCards = () => {
-            updateTime(0, days);
-            updateTime(1, hours);
-            updateTime(2, minutes);
-            updateTime(3, seconds);
+        // The colors are passed to the stylesheet as custom properties. Their names and
+        // their order are the ones 0.1.x generated, so the markup and the stylesheet stay the same.
+        const cssVars = computed(() => ({
+            '--74563187': props.secondFlipColor,
+            '--67c89d8f': props.mainColor,
+            '--2d4d4d0a': props.labelColor,
+            '--03f557d4': props.mainFlipBackgroundColor,
+            '--26359bf9': props.secondFlipBackgroundColor,
+        }));
+
+        // The days card is wider once it has to show four digits.
+        const cardClass = (name, idx) => {
+            return idx === 0 && timeData.value[0].current >= 1000 ? name + '-4digits' : name;
         }
 
         const twoDigits = (value) => {
@@ -106,78 +135,101 @@ export default {
             }
         }
 
-        const updateTime = (idx, newValue) => {
-            if (idx >= timeData.value.length || newValue === undefined) {
-                return;
-            }
-
-            // if (window['requestAnimationFrame']) {
-            //     frame = requestAnimationFrame(updateTime.bind(this));
-            // }
-
-            const d = timeData.value[idx];
-            const val = newValue.value < 0 ? 0 : newValue.value;
-            const el = document.querySelector(`#${d.elementId}`);
-
-            if (val !== d.current) {
-                d.previous = d.current;
-                d.current = val;
-
-                if (el) {
-                    el.classList.remove('flip');
-                    void el.offsetWidth;
-                    el.classList.add('flip');
-                }
-
-                if (idx === 0) {
-                    const els = el.querySelectorAll('span b');
-                    if (els) {
-                        for (let e of els) {
-                            const cls = e.classList[0];
-                            if (newValue.value / 1000 >= 1) {
-                                if (!cls.includes('-4digits')) {
-                                    const newCls = cls + '-4digits';
-                                    e.classList.add(newCls);
-                                    e.classList.remove(cls);
-                                }
-                            } else {
-                                if (cls.includes('-4digits')) {
-                                    const newCls = cls.replace('-4digits', '');
-                                    e.classList.add(newCls);
-                                    e.classList.remove(cls);
-                                }
-                            }
-                        }
-                    } else {
-                        //
-                    }
-                }
+        // Restarts the flip animation of a card.
+        const flip = (idx) => {
+            const el = root.value && root.value.children[idx];
+            if (el) {
+                el.classList.remove('flip');
+                void el.offsetWidth;
+                el.classList.add('flip');
             }
         }
 
-        watch(deadline, (newVal) => {
-            const endTime = newVal;
-            date.value = Math.trunc(Date.parse(endTime.replace(/-/g, '/')) / 1000);
-            if (!date.value) {
+        const updateTime = (idx, newValue) => {
+            const d = timeData.value[idx];
+            if (newValue !== d.current) {
+                d.previous = d.current;
+                d.current = newValue;
+                flip(idx);
+            }
+        }
+
+        const updateAllCards = () => {
+            updateTime(0, days.value);
+            updateTime(1, hours.value);
+            updateTime(2, minutes.value);
+            updateTime(3, seconds.value);
+        }
+
+        // Jumps to the end of the flip animations that are running.
+        const skipAnimations = () => {
+            const el = root.value;
+            if (el && el.getAnimations) {
+                el.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
+            }
+        }
+
+        // Deadline in seconds since the epoch. `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
+        const parseDeadline = () => {
+            if (!deadline.value) {
+                throw new Error("Missing props 'deadline'");
+            }
+            const endTime = deadline.value;
+            let epoch = Date.parse(endTime.replace(/-/g, '/'));
+            if (deadlineDate.value != null) {
+                epoch = Date.parse(deadlineDate.value)
+            }
+            if (deadlineISO.value) {
+                epoch = Date.parse(deadlineISO.value);
+            }
+            const time = Math.trunc(epoch / 1000);
+            if (!time) {
                 throw new Error("Invalid props value, correct the 'deadline'");
             }
-        })
+            return time;
+        }
 
-        watch(now, () => {
-            diff.value = date.value - now.value;
-            if (diff.value <= 0 || stop.value) {
-                diff.value = 0;
-                updateTime(3, 0);
-            } else {
-                updateAllCards();
+        // Works out the time to show and moves the cards to it. `timeElapsed` is emitted when
+        // a countdown drops to zero: the deadline is reached, or `stop` is set while time is left.
+        // Switching between counting down and counting up never emits it.
+        let countingUp = countUp.value;
+        const update = () => {
+            if (!date.value) {
+                return;
             }
-        })
-
-        watch(diff, (newVal) => {
-            if (newVal == 0) {
+            const left = date.value - now.value;
+            const value = stop.value ? 0 : Math.max(countUp.value ? -left : left, 0);
+            const elapsed = !countUp.value && !countingUp && value === 0 && diff.value !== 0;
+            countingUp = countUp.value;
+            diff.value = value;
+            updateAllCards();
+            if (elapsed) {
                 emit('timeElapsed');
-                updateAllCards();
             }
+        }
+
+        watch(now, () => update());
+
+        watch(countUp, () => update());
+
+        watch([deadline, deadlineISO, deadlineDate], () => {
+            date.value = parseDeadline();
+            update();
+        })
+
+        watch(() => {
+            const names = labels.value || {};
+            return units.map((unit) => names[unit]);
+        }, (names) => {
+            names.forEach((name, idx) => {
+                timeData.value[idx].label = name;
+            });
+        })
+
+        watch([showDays, showHours, showMinutes, showSeconds], (visible) => {
+            visible.forEach((value, idx) => {
+                timeData.value[idx].show = value;
+            });
         })
 
         let seconds = computed(() => {
@@ -198,34 +250,29 @@ export default {
             if (diff.value !== 0) {
                 show.value = true;
             }
+            // The ids are set on the client only, so server-rendered markup hydrates without a mismatch.
+            const id = uniqueId();
+            timeData.value.forEach((d, idx) => {
+                d.elementId = `flip-card-${units[idx]}-${id}`;
+            });
+            // Move the cards to the time left right away, as 0.1.x did on its first tick a second
+            // later. Server-rendered cards are on screen showing 00 and flip to it; otherwise
+            // the 00 was never painted, so there is nothing to flip from.
+            now.value = Math.trunc(new Date().getTime() / 1000);
+            update();
+            if (!hydrating) {
+                skipAnimations();
+            }
         });
 
         onBeforeMount(() => {
-            if (!deadline.value) {
-                throw new Error("Missing props 'deadline'");
-            }
-            const endTime = deadline.value;
-            let epoch = Date.parse(endTime.replace(/-/g, '/'));
-            if (deadlineDate.value != null) {
-                epoch = Date.parse(deadlineDate.value)
-            }
-            if (deadlineISO.value) {
-                epoch = Date.parse(deadlineISO.value);
-            }
-            date.value = Math.trunc(epoch / 1000);
-            if (!date.value) {
-                throw new Error("Invalid props value, correct the 'deadline'");
-            }
             interval.value = setInterval(() => {
                 now.value = Math.trunc(new Date().getTime() / 1000);
             }, 1000);
-
+            date.value = parseDeadline();
         });
 
         onUnmounted(() => {
-            // if (window['cancelAnimationFrame']) {
-            //     cancelAnimationFrame(frame);
-            // }
             clearInterval(interval.value);
         });
 
@@ -238,16 +285,16 @@ export default {
             timeData,
             twoDigits,
             emit,
+            root,
+            cssVars,
+            cardClass,
         }
     },
     props: {
         deadline: {
             type: String,
             required: false,
-            default: moment()
-                .add(32, "d")
-                .add(10, "s")
-                .format(fmt),
+            default: defaultDeadline(),
         },
         deadlineISO: {
             type: String,
@@ -271,6 +318,11 @@ export default {
         stop: {
             type: Boolean,
             required: false,
+        },
+        countUp: {
+            type: Boolean,
+            required: false,
+            default: false,
         },
         flipAnimation: {
             type: Boolean,
@@ -341,12 +393,18 @@ export default {
 </script>
 
 <style lang="less" scoped>
+@mainColor: var(--67c89d8f);
+@labelColor: var(--2d4d4d0a);
+@mainFlipBackgroundColor: var(--03f557d4);
+@secondFlipColor: var(--74563187);
+@secondFlipBackgroundColor: var(--26359bf9);
+
 .no-animation__card {
     font-weight: 500;
     font-size: 2rem;
     line-height: 1.5;
     display: block;
-    color: v-bind(mainColor);
+    color: @mainColor;
 }
 
 .flip-clock {
@@ -355,8 +413,8 @@ export default {
     margin: 0 auto;
 
     *,
-    *:before,
-    *:after {
+    :before,
+    :after {
         box-sizing: border-box;
     }
 }
@@ -374,7 +432,7 @@ export default {
     font-size: 1rem;
     line-height: 1.5;
     display: block;
-    color: v-bind(labelColor);
+    color: @labelColor;
 }
 
 @halfHeight: 0.72em;
@@ -405,8 +463,8 @@ export default {
 .flip-card__back::after {
     display: block;
     height: @halfHeight;
-    color: v-bind(mainColor);
-    background: v-bind(mainFlipBackgroundColor);
+    color: @mainColor;
+    background: @mainFlipBackgroundColor;
     padding: 0.23em 0.15em 0.4em;
     border-radius: @borderRadius @borderRadius 0 0;
     backface-visibility: hidden;
@@ -423,8 +481,8 @@ export default {
 .flip-card__back-4digits::after {
     display: block;
     height: @halfHeight;
-    color: v-bind(mainColor);
-    background: v-bind(mainFlipBackgroundColor);
+    color: @mainColor;
+    background: @mainFlipBackgroundColor;
     padding: 0.23em 0.15em 0.4em;
     border-radius: @borderRadius @borderRadius 0 0;
     backface-visibility: hidden;
@@ -438,12 +496,12 @@ export default {
 .flip-card__back-bottom,
 .flip-card__bottom-4digits,
 .flip-card__back-bottom-4digits {
-    color: v-bind(secondFlipColor);
+    color: @secondFlipColor;
     position: absolute;
     top: 50%;
     left: 0;
     border-top: solid 1px #000;
-    background: v-bind(secondFlipBackgroundColor);
+    background: @secondFlipBackgroundColor;
     border-radius: 0 0 @borderRadius @borderRadius;
     pointer-events: none;
     overflow: hidden;

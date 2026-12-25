@@ -1,0 +1,400 @@
+'use strict'
+
+// The component in a browser page (jsdom), with a clock the tests control.
+const { test, afterEach } = require('node:test')
+const assert = require('node:assert/strict')
+const { installDom, html } = require('./helpers/dom')
+const { installClock } = require('./helpers/clock')
+
+installDom()
+const clock = installClock('2030-06-15T10:00:00.250')
+
+const { createApp, h, nextTick, reactive, resolveComponent } = require('vue')
+const lib = require('../dist/vue3-flip-countdown.common.js')
+
+const DAY = 24 * 60 * 60
+
+// A deadline some seconds away from now, in each of the three forms the component accepts.
+const at = (seconds) => new Date(Math.trunc(Date.now() / 1000) * 1000 + seconds * 1000)
+const pad = (value) => String(value).padStart(2, '0')
+const text = (seconds) => {
+    const d = at(seconds)
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+const iso = (seconds) => at(seconds).toISOString()
+
+const mounted = []
+
+function mount(props = {}) {
+    const el = document.body.appendChild(document.createElement('div'))
+    const state = reactive({ ...props })
+    const view = { el, state, events: 0, errors: [], warnings: [] }
+    const app = createApp({
+        render: () => h(lib.Countdown, { ...state, ref: 'countdown', onTimeElapsed: () => view.events++ }),
+    })
+    app.config.errorHandler = (error) => view.errors.push(error.message)
+    app.config.warnHandler = (message) => view.warnings.push(message)
+    const root = app.mount(el)
+    view.countdown = root.$refs.countdown
+    view.digits = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.querySelector('b, .no-animation__card').textContent).join(':')
+    view.back = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.querySelector('b:nth-of-type(3)').getAttribute('data-value')).join(':')
+    view.flipped = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.classList.contains('flip'))
+    view.unmount = () => {
+        app.unmount()
+        el.remove()
+    }
+    mounted.push(view)
+    return view
+}
+
+// Lets a second pass and Vue render the result.
+async function seconds(count) {
+    for (let i = 0; i < count; i++) {
+        clock.tick(1000)
+        await nextTick()
+    }
+}
+
+afterEach(() => {
+    mounted.splice(0).forEach((view) => view.unmount())
+})
+
+test('renders the markup of 0.1.x', async () => {
+    const view = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 4) })
+    await nextTick()
+
+    const card = (unit, value, label) =>
+        `<span class="flip-clock__piece flip" data-v-3d37764e="" id="flip-card-${unit}-ID"><div data-v-3d37764e="">` +
+        '<span class="flip-clock__card flip-card" data-v-3d37764e="">' +
+        `<b class="flip-card__top" data-v-3d37764e="">${value}</b>` +
+        `<b class="flip-card__bottom" data-v-3d37764e="" data-value="${value}"></b>` +
+        '<b class="flip-card__back" data-v-3d37764e="" data-value="00"></b>' +
+        '<b class="flip-card__back-bottom" data-v-3d37764e="" data-value="00"></b>' +
+        `</span></div><span class="flip-clock__slot" data-v-3d37764e="">${label}</span></span>`
+
+    assert.equal(
+        html(view.el),
+        '<div class="flip-clock" data-v-3d37764e="" style="--74563187: #EC685C; --67c89d8f: #EC685C; --2d4d4d0a: #222222; --03f557d4: #222222; --26359bf9: #393939;">' +
+            card('days', '01', 'Days') + card('hours', '02', 'Hours') + card('minutes', '03', 'Minutes') + card('seconds', '04', 'Seconds') +
+            '</div>'
+    )
+    assert.deepEqual(view.warnings, [])
+})
+
+test('adds its stylesheet to the page once', () => {
+    mount()
+    mount()
+    const styles = document.head.querySelectorAll('style[data-vue3-flip-countdown]')
+    assert.equal(styles.length, 1)
+    assert.equal(styles[0].type, 'text/css')
+    assert.ok(styles[0].textContent.includes('.flip-clock[data-v-3d37764e]'))
+})
+
+test('counts down to 32 days and 10 seconds after the page loaded when no deadline is given', async () => {
+    const view = mount()
+    await nextTick()
+    assert.equal(view.digits(), '32:00:00:10')
+})
+
+test('shows the time left as soon as it is mounted (#8)', async () => {
+    const view = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 4) })
+    assert.equal(view.digits(), '00:00:00:00', 'the first render is the placeholder 0.1.x rendered')
+
+    await nextTick()
+    assert.equal(view.digits(), '01:02:03:04')
+
+    await seconds(1)
+    assert.equal(view.digits(), '01:02:03:03')
+    assert.equal(view.back(), '00:00:00:04', 'the card flips from the previous value')
+})
+
+test('does not play a flip from the placeholder when it is mounted', async () => {
+    const finished = []
+    Element.prototype.getAnimations = function () {
+        return [{ finish: () => finished.push(this) }]
+    }
+    try {
+        const view = mount({ deadline: text(DAY) })
+        assert.deepEqual(finished, [view.el.querySelector('.flip-clock')])
+        await seconds(2)
+        assert.equal(finished.length, 1, 'later flips are played')
+    } finally {
+        delete Element.prototype.getAnimations
+    }
+})
+
+test('accepts the deadline as a string, an ISO string or a Date', async () => {
+    const views = [mount({ deadline: text(90) }), mount({ deadlineISO: iso(90) }), mount({ deadlineDate: at(90) })]
+    await nextTick()
+    views.forEach((view) => assert.equal(view.digits(), '00:00:01:30'))
+})
+
+test('emits timeElapsed once, when the countdown reaches zero', async () => {
+    const view = mount({ deadline: text(3) })
+    await seconds(2)
+    assert.equal(view.digits(), '00:00:00:01')
+    assert.equal(view.events, 0)
+
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:00:00')
+    assert.equal(view.back(), '00:00:00:01')
+    assert.equal(view.events, 1)
+
+    await seconds(5)
+    assert.equal(view.events, 1)
+})
+
+test('does not emit timeElapsed for a deadline that had already passed when it was mounted (#10)', async () => {
+    const views = [mount({ deadline: text(-3600) }), mount({ deadlineISO: iso(-3600) }), mount({ deadlineDate: at(-3600) })]
+    await seconds(5)
+    views.forEach((view) => {
+        assert.equal(view.digits(), '00:00:00:00')
+        assert.equal(view.events, 0)
+    })
+})
+
+test('stop shows zeros from the next tick on and emits timeElapsed, like 0.1.x', async () => {
+    const view = mount({ deadline: text(DAY) })
+    await nextTick()
+
+    view.state.stop = true
+    await nextTick()
+    assert.equal(view.digits(), '01:00:00:00')
+
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:00:00')
+    assert.equal(view.events, 1)
+
+    await seconds(3)
+    assert.equal(view.events, 1)
+
+    view.state.stop = false
+    await nextTick()
+    assert.equal(view.digits(), '00:00:00:00')
+
+    await seconds(1)
+    assert.equal(view.digits(), '00:23:59:55')
+    assert.equal(view.events, 1)
+})
+
+test('a countdown that is stopped from the start emits nothing', async () => {
+    const view = mount({ deadline: text(DAY), stop: true })
+    await seconds(3)
+    assert.equal(view.digits(), '00:00:00:00')
+    assert.equal(view.events, 0)
+})
+
+test('follows a deadline that changes after it was mounted (#4)', async () => {
+    for (const [prop, value] of [['deadline', text], ['deadlineISO', iso], ['deadlineDate', at]]) {
+        const view = mount({ [prop]: value(DAY) })
+        await seconds(2)
+        assert.equal(view.digits(), '00:23:59:58', prop)
+
+        view.state[prop] = value(5 * DAY + 6 * 3600)
+        await nextTick()
+        assert.equal(view.digits(), '05:06:00:00', prop)
+        assert.equal(view.back(), '00:23:59:58', prop)
+
+        await seconds(1)
+        assert.equal(view.digits(), '05:05:59:59', prop)
+        assert.equal(view.events, 0, prop)
+    }
+})
+
+test('emits timeElapsed when the deadline is moved into the past, and counts again when it is moved back', async () => {
+    const view = mount({ deadline: text(DAY) })
+    await seconds(1)
+
+    view.state.deadline = text(-60)
+    await nextTick()
+    assert.equal(view.digits(), '00:00:00:00')
+    assert.equal(view.events, 1)
+
+    view.state.deadline = text(-120)
+    await seconds(2)
+    assert.equal(view.events, 1)
+
+    view.state.deadline = text(2)
+    await nextTick()
+    assert.equal(view.digits(), '00:00:00:02')
+    await seconds(2)
+    assert.equal(view.digits(), '00:00:00:00')
+    assert.equal(view.events, 2)
+})
+
+test('deadlineISO wins over deadlineDate, which wins over deadline', async () => {
+    const view = mount({ deadline: text(60), deadlineDate: at(2 * 60), deadlineISO: iso(3 * 60) })
+    await nextTick()
+    assert.equal(view.digits(), '00:00:03:00')
+
+    view.state.deadline = text(10 * 60)
+    await nextTick()
+    assert.equal(view.digits(), '00:00:03:00')
+
+    view.state.deadlineISO = undefined
+    await nextTick()
+    assert.equal(view.digits(), '00:00:02:00')
+
+    view.state.deadlineDate = undefined
+    await nextTick()
+    assert.equal(view.digits(), '00:00:10:00')
+})
+
+test('reports an invalid deadline with the errors of 0.1.x', async () => {
+    const view = mount({ deadline: 'not a date' })
+    await seconds(2)
+    assert.deepEqual(view.errors, ["Invalid props value, correct the 'deadline'"])
+    assert.equal(view.digits(), '00:00:00:00')
+
+    view.state.deadline = text(90)
+    await nextTick()
+    assert.equal(view.digits(), '00:00:01:30')
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:01:29')
+
+    view.state.deadline = 'still not a date'
+    await seconds(1)
+    assert.equal(view.errors.length, 2)
+    assert.equal(view.digits(), '00:00:01:28', 'keeps counting to the last valid deadline')
+
+    assert.deepEqual(mount({ deadline: '' }).errors, ["Missing props 'deadline'"])
+})
+
+test('countUp shows the time elapsed since the deadline (#1)', async () => {
+    const view = mount({ deadline: text(-(DAY + 90)), countUp: true })
+    await nextTick()
+    assert.equal(view.digits(), '01:00:01:30')
+
+    await seconds(2)
+    assert.equal(view.digits(), '01:00:01:32')
+    assert.equal(view.back(), '00:00:00:31')
+    assert.equal(view.events, 0)
+})
+
+test('countUp shows zeros until the deadline, then starts counting', async () => {
+    const view = mount({ deadline: text(2), countUp: true })
+    await seconds(2)
+    assert.equal(view.digits(), '00:00:00:00')
+    await seconds(3)
+    assert.equal(view.digits(), '00:00:00:03')
+    assert.equal(view.events, 0)
+})
+
+test('countUp can be switched on when a countdown ends', async () => {
+    const view = mount({ deadline: text(2) })
+    await seconds(2)
+    assert.equal(view.events, 1)
+
+    view.state.countUp = true
+    await seconds(3)
+    assert.equal(view.digits(), '00:00:00:03')
+
+    view.state.countUp = false
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:00:00')
+    assert.equal(view.events, 1)
+})
+
+test('labels and the show props can change after it was mounted', async () => {
+    const view = mount({ deadline: text(DAY) })
+    await nextTick()
+    const labels = () => [...view.el.querySelectorAll('.flip-clock__slot')].map((label) => label.textContent)
+    const hidden = () => [...view.el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.style.display === 'none')
+    assert.deepEqual(labels(), ['Days', 'Hours', 'Minutes', 'Seconds'])
+    assert.deepEqual(hidden(), [false, false, false, false])
+
+    view.state.labels = { days: 'Gün', hours: 'Saat', minutes: 'Dakika', seconds: 'Saniye' }
+    view.state.showDays = false
+    view.state.showSeconds = false
+    await nextTick()
+    assert.deepEqual(labels(), ['Gün', 'Saat', 'Dakika', 'Saniye'])
+    assert.deepEqual(hidden(), [true, false, false, true])
+    assert.deepEqual(view.warnings, [])
+})
+
+test('labels may repeat', async () => {
+    const view = mount({ deadline: text(DAY), labels: { days: '', hours: '', minutes: '', seconds: '' } })
+    await seconds(2)
+    assert.equal(view.digits(), '00:23:59:58')
+    assert.deepEqual(view.warnings, [])
+})
+
+test('the days card switches to its wide classes for four digits', async () => {
+    const classes = (view) => [...view.el.querySelectorAll('.flip-clock__piece')].map((piece) => [...piece.querySelectorAll('b')].map((b) => b.className).join(' '))
+    const narrow = 'flip-card__top flip-card__bottom flip-card__back flip-card__back-bottom'
+    const wide = 'flip-card__top-4digits flip-card__bottom-4digits flip-card__back-4digits flip-card__back-bottom-4digits'
+
+    const view = mount({ deadline: text(1500 * DAY) })
+    await nextTick()
+    assert.equal(view.digits(), '1500:00:00:00')
+    assert.deepEqual(classes(view), [wide, narrow, narrow, narrow])
+
+    view.state.deadline = text(999 * DAY)
+    await nextTick()
+    assert.deepEqual(classes(view), [narrow, narrow, narrow, narrow])
+})
+
+test('renders plain numbers without the flip animation', async () => {
+    const view = mount({ deadline: text(90), flipAnimation: false, showLabels: false })
+    await nextTick()
+    assert.equal(view.el.querySelectorAll('b').length, 0)
+    assert.equal(view.el.querySelectorAll('.flip-clock__slot').length, 0)
+    assert.equal(view.digits(), '00:00:01:30')
+})
+
+test('passes the colors and sizes to the stylesheet', async () => {
+    const view = mount({ mainColor: 'red', mainFlipBackgroundColor: '#a70000', secondFlipBackgroundColor: '#000', labelColor: 'blue', countdownSize: '1.5rem', labelSize: '0.8rem' })
+    await nextTick()
+    const root = view.el.querySelector('.flip-clock')
+    const value = (name) => root.style.getPropertyValue(name)
+    assert.deepEqual(['--67c89d8f', '--74563187', '--03f557d4', '--26359bf9', '--2d4d4d0a'].map(value), ['red', 'red', '#a70000', '#000', 'blue'])
+    assert.equal(view.el.querySelector('.flip-card').style.fontSize, '1.5rem')
+    assert.equal(view.el.querySelector('.flip-clock__slot').style.fontSize, '0.8rem')
+
+    view.state.secondFlipColor = 'orange'
+    await nextTick()
+    assert.equal(value('--74563187'), 'orange')
+})
+
+test('stops its timer when it is unmounted', async () => {
+    const timers = clock.timers
+    const view = mount({ deadline: text(3) })
+    assert.equal(clock.timers, timers + 1)
+
+    view.unmount()
+    mounted.pop()
+    await seconds(5)
+    assert.equal(clock.timers, timers)
+    assert.equal(view.events, 0)
+})
+
+test('still exposes what a template ref could read in 0.1.x', async () => {
+    const view = mount({ deadline: text(90) })
+    await nextTick()
+    const { countdown } = view
+    assert.equal(countdown.diff, 90)
+    assert.equal(countdown.date - countdown.now, 90)
+    assert.equal(countdown.twoDigits(5), '05')
+    assert.equal(typeof countdown.emit, 'function')
+    assert.equal(countdown.show, false)
+    assert.ok('interval' in countdown)
+    assert.deepEqual(countdown.timeData.map((card) => Object.keys(card)), Array(4).fill(['current', 'previous', 'label', 'elementId', 'show']))
+    assert.deepEqual(countdown.timeData.map((card) => card.current), [0, 0, 1, 30])
+    assert.match(countdown.timeData[0].elementId, /^flip-card-days-/)
+})
+
+test('registers globally as <vue3-flip-countdown>, in every app', async () => {
+    for (const plugin of [lib.default, lib.install, lib, lib.default]) {
+        const el = document.body.appendChild(document.createElement('div'))
+        const app = createApp({ render: () => h(resolveComponent('vue3-flip-countdown'), { deadline: text(90) }) })
+        const warnings = []
+        app.config.warnHandler = (message) => warnings.push(message)
+        app.use(plugin).mount(el)
+        await nextTick()
+        assert.equal(el.querySelector('.flip-card__top').textContent, '00')
+        assert.equal(el.querySelectorAll('.flip-clock__piece').length, 4)
+        assert.deepEqual(warnings, [])
+        app.unmount()
+        el.remove()
+    }
+})
