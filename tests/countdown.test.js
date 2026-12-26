@@ -9,7 +9,7 @@ const { installClock } = require('./helpers/clock')
 installDom()
 const clock = installClock('2030-06-15T10:00:00.250')
 
-const { createApp, h, KeepAlive, nextTick, reactive, resolveComponent } = require('vue')
+const { createApp, h, KeepAlive, nextTick, reactive, resolveComponent, withDirectives } = require('vue')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 // The second the package was loaded in: the default deadline is measured from it.
 const loaded = Math.trunc(Date.now() / 1000)
@@ -41,6 +41,8 @@ function mount(props = {}) {
     view.digits = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.querySelector('b, .no-animation__card').textContent).join(':')
     view.back = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.querySelector('b:nth-of-type(3)').getAttribute('data-value')).join(':')
     view.flipped = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.classList.contains('flip'))
+    // Which cards rest at the end of their flip: they were moved without the animation.
+    view.still = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.classList.contains('flip--still'))
     view.unmount = () => {
         app.unmount()
         el.remove()
@@ -71,22 +73,30 @@ test('renders the markup of 0.1.x', async () => {
     const view = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 4) })
     await nextTick()
 
-    const card = (unit, value, label) =>
-        `<span class="flip-clock__piece flip" data-v-3d37764e="" id="flip-card-${unit}-ID"><div data-v-3d37764e="">` +
+    const card = (unit, value, label, earlier = '00', rests = '') =>
+        `<span class="flip-clock__piece flip${rests}" data-v-3d37764e="" id="flip-card-${unit}-ID"><div data-v-3d37764e="">` +
         '<span class="flip-clock__card flip-card" data-v-3d37764e="">' +
         `<b class="flip-card__top" data-v-3d37764e="">${value}</b>` +
         `<b class="flip-card__bottom" data-v-3d37764e="" data-value="${value}"></b>` +
-        '<b class="flip-card__back" data-v-3d37764e="" data-value="00"></b>' +
-        '<b class="flip-card__back-bottom" data-v-3d37764e="" data-value="00"></b>' +
+        `<b class="flip-card__back" data-v-3d37764e="" data-value="${earlier}"></b>` +
+        `<b class="flip-card__back-bottom" data-v-3d37764e="" data-value="${earlier}"></b>` +
         `</span></div><span class="flip-clock__slot" data-v-3d37764e="">${label}</span></span>`
+    const open = '<div class="flip-clock" data-v-3d37764e="" style="--74563187: #EC685C; --67c89d8f: #EC685C; --2d4d4d0a: #222222; --03f557d4: #222222; --26359bf9: #393939;">'
 
+    // One class is new: the cards came to their values without a flip, where 0.1.x played one.
+    const rests = ' flip--still'
     assert.equal(
         html(view.el),
-        '<div class="flip-clock" data-v-3d37764e="" style="--74563187: #EC685C; --67c89d8f: #EC685C; --2d4d4d0a: #222222; --03f557d4: #222222; --26359bf9: #393939;">' +
-            card('days', '01', 'Days') + card('hours', '02', 'Hours') + card('minutes', '03', 'Minutes') + card('seconds', '04', 'Seconds') +
-            '</div>'
+        open + card('days', '01', 'Days', '00', rests) + card('hours', '02', 'Hours', '00', rests) + card('minutes', '03', 'Minutes', '00', rests) + card('seconds', '04', 'Seconds', '00', rests) + '</div>'
     )
     assert.deepEqual(view.warnings, [])
+
+    // A card that has flipped is the card of 0.1.x to the letter.
+    await seconds(1)
+    assert.equal(
+        html(view.el),
+        open + card('days', '01', 'Days', '00', rests) + card('hours', '02', 'Hours', '00', rests) + card('minutes', '03', 'Minutes', '00', rests) + card('seconds', '03', 'Seconds', '04') + '</div>'
+    )
 })
 
 test('adds its stylesheet to the page once', () => {
@@ -119,48 +129,39 @@ test('shows the time left as soon as it is mounted (#8)', async () => {
 })
 
 test('does not play a flip from the placeholder when it is mounted', async () => {
-    const finished = []
-    const asked = []
-    Element.prototype.getAnimations = function (options) {
-        asked.push([this, options])
-        return ['flipTop-3d37764e', 'flipBottom-3d37764e'].map((animationName) => ({ animationName, finish: () => finished.push(animationName) }))
-    }
-    try {
-        const view = mount({ deadline: text(DAY) })
-        assert.deepEqual(finished, [], 'not while the code that mounts it is running')
-        // Before the page is painted again: when that code is done.
-        await nextTick()
-        assert.equal(asked.length, 1)
-        assert.ok(asked[0][0] === view.el.querySelector('.flip-clock'))
-        assert.deepEqual(asked[0][1], { subtree: true })
-        assert.deepEqual(finished, ['flipTop-3d37764e', 'flipBottom-3d37764e'])
-        await seconds(2)
-        assert.equal(finished.length, 2, 'later flips are played')
-    } finally {
-        delete Element.prototype.getAnimations
-    }
+    const view = mount({ deadline: text(DAY + 5) })
+    assert.deepEqual(view.flipped(), [true, false, false, true], 'the cards that were moved have the class they had in 0.1.x')
+    assert.deepEqual(view.still(), [true, false, false, true], 'and the one that tells the stylesheet not to animate them')
+    await nextTick()
+    assert.equal(view.digits(), '01:00:00:05')
+
+    await seconds(1)
+    assert.deepEqual(view.flipped(), [true, false, false, true])
+    assert.deepEqual(view.still(), [true, false, false, false], 'a card that moves with the clock plays its flip')
+    await seconds(5)
+    assert.equal(view.digits(), '00:23:59:59')
+    assert.deepEqual(view.still(), [false, false, false, false])
 })
 
-test('leaves the animations that the page runs on the component alone', async () => {
-    const finished = []
-    const animation = (animationName, finish) => ({ animationName, finish: finish || (() => finished.push(animationName)) })
-    const endless = () => {
-        throw new Error('an endless animation cannot be finished')
+test('never looks at the animations of the page, and ends none', async () => {
+    // Ending an animation makes the browser send animationend, which a page may be waiting
+    // for on an element around the countdown.
+    let asked = 0
+    Element.prototype.getAnimations = document.getAnimations = () => {
+        asked++
+        throw new Error('not supported')
     }
-    Element.prototype.getAnimations = () => [
-        animation('fadeIn'),
-        animation('pulse', endless),
-        animation(undefined, endless),
-        animation('flipTop-3d37764e'),
-        animation('flipBottom-3d37764e'),
-    ]
     try {
         const view = mount({ deadline: text(DAY) })
-        await nextTick()
-        assert.deepEqual(finished, ['flipTop-3d37764e', 'flipBottom-3d37764e'])
+        await seconds(2)
+        await set(view, { showDays: false })
+        await set(view, { showDays: true })
+        assert.equal(view.digits(), '00:23:59:58')
+        assert.equal(asked, 0)
         assert.deepEqual(view.errors, [])
     } finally {
         delete Element.prototype.getAnimations
+        delete document.getAnimations
     }
 })
 
@@ -246,37 +247,33 @@ test('what happens before the first tick does not emit timeElapsed, as in 0.1.x'
 })
 
 test('until the first tick, the cards show a change at once and without a flip', async () => {
-    const finished = []
-    Element.prototype.getAnimations = () => [{ animationName: 'flipTop-3d37764e', finish: () => finished.push(1) }]
-    try {
-        // A deadline that the parent sets in its mounted hook: the default never gets on screen.
-        const el = document.body.appendChild(document.createElement('div'))
-        const app = createApp({
-            data: () => ({ deadline: undefined, stop: true }),
-            mounted() {
-                this.deadline = text(90)
-                this.stop = false
-            },
-            render() {
-                return h(lib.Countdown, { deadline: this.deadline, stop: this.stop })
-            },
-        })
-        app.mount(el)
-        const digits = () => [...el.querySelectorAll('.flip-card__top')].map((b) => b.textContent).join(':')
-        await nextTick()
-        assert.equal(digits(), '00:00:01:30')
-        const skipped = finished.length
-        assert.ok(skipped > 0, 'the flips to the new values are finished')
+    // A deadline that the parent sets in its mounted hook: the default never gets on screen.
+    const el = document.body.appendChild(document.createElement('div'))
+    const app = createApp({
+        data: () => ({ deadline: undefined, stop: true }),
+        mounted() {
+            this.deadline = text(90)
+            this.stop = false
+        },
+        render() {
+            return h(lib.Countdown, { deadline: this.deadline, stop: this.stop })
+        },
+    })
+    app.mount(el)
+    const digits = () => [...el.querySelectorAll('.flip-card__top')].map((b) => b.textContent).join(':')
+    // The minutes and the seconds card. (Vue 3.2.38 to 3.3.4 hand over `stop` before the
+    // deadline, so the days card is moved there too, to the default deadline and back.)
+    const still = () => [...el.querySelectorAll('.flip-clock__piece')].slice(2).map((piece) => piece.className)
+    await nextTick()
+    assert.equal(digits(), '00:00:01:30')
+    assert.deepEqual(still(), ['flip-clock__piece flip flip--still', 'flip-clock__piece flip flip--still'], 'the cards that moved to the new values rest')
 
-        clock.tick(1000)
-        await nextTick()
-        assert.equal(digits(), '00:00:01:29')
-        assert.equal(finished.length, skipped, 'flips are played from the first tick on')
-        app.unmount()
-        el.remove()
-    } finally {
-        delete Element.prototype.getAnimations
-    }
+    clock.tick(1000)
+    await nextTick()
+    assert.equal(digits(), '00:00:01:29')
+    assert.deepEqual(still(), ['flip-clock__piece flip flip--still', 'flip-clock__piece flip'], 'flips are played from the first tick on')
+    app.unmount()
+    el.remove()
 })
 
 test('a countdown that is stopped from the start emits nothing', async () => {
@@ -537,79 +534,70 @@ test('passes the colors and sizes to the stylesheet', async () => {
 })
 
 test('a vnode that is mounted a second time is not taken for server-rendered markup', async () => {
-    let skipped = 0
-    Element.prototype.getAnimations = () => {
-        skipped++
-        return []
-    }
-    try {
-        const el = document.body.appendChild(document.createElement('div'))
-        const state = reactive({ on: true })
-        const vnode = h(lib.Countdown, { deadline: text(90) })
-        const app = createApp({ render: () => (state.on ? vnode : null) })
-        app.config.warnHandler = () => {}
-        app.mount(el)
-        await nextTick()
-        assert.equal(skipped, 1)
-        state.on = false
-        await nextTick()
-        state.on = true
-        await nextTick()
-        await nextTick()
-        assert.equal(el.querySelectorAll('.flip-clock__piece').length, 4)
-        assert.equal(skipped, 2, 'no flip from 00 is played')
-        app.unmount()
-        el.remove()
-    } finally {
-        delete Element.prototype.getAnimations
-    }
+    const el = document.body.appendChild(document.createElement('div'))
+    const state = reactive({ on: true })
+    // What a directive on the component finds in its mounted hook: the ids of the first render.
+    const found = []
+    const look = { mounted: (root) => found.push([...root.children].map((piece) => /^flip-card-\w+-[0-9a-f-]{36}$/.test(piece.id))) }
+    // The same vnode object both times; a directive can only be put on it while rendering.
+    let vnode
+    const app = createApp({ render: () => (state.on ? vnode || (vnode = withDirectives(h(lib.Countdown, { deadline: text(90) }), [[look]])) : null) })
+    app.config.warnHandler = () => {}
+    const still = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.classList.contains('flip--still'))
+    app.mount(el)
+    await nextTick()
+    assert.deepEqual(still(), [false, false, true, true])
+    state.on = false
+    await nextTick()
+    state.on = true
+    await nextTick()
+    await nextTick()
+    assert.equal(el.querySelectorAll('.flip-clock__piece').length, 4)
+    assert.deepEqual(still(), [false, false, true, true], 'no flip from 00 is played')
+    assert.deepEqual(found, [[true, true, true, true], [true, true, true, true]], 'and the ids are there from the first render, both times')
+    app.unmount()
+    el.remove()
 })
 
 test('a card that is shown again does not replay its last flip, nor does a component that <KeepAlive> brings back', async () => {
-    const asked = []
-    Element.prototype.getAnimations = function () {
-        asked.push(this.id.replace(/-[0-9a-f-]{36}$/, '') || this.className)
-        return []
-    }
-    try {
-        const view = mount({ deadline: text(DAY) })
-        await seconds(1)
-        asked.length = 0
-        await set(view, { showDays: false, showSeconds: false })
-        assert.deepEqual(asked, [])
-        await set(view, { showDays: true })
-        assert.deepEqual(asked, ['flip-card-days'])
+    const view = mount({ deadline: text(DAY) })
+    await seconds(1)
+    assert.equal(view.digits(), '00:23:59:59')
+    assert.deepEqual(view.still(), [false, false, false, false], 'every card has played a flip')
 
-        const el = document.body.appendChild(document.createElement('div'))
-        const state = reactive({ on: true })
-        const app = createApp({ render: () => h(KeepAlive, null, { default: () => (state.on ? h(lib.Countdown, { deadline: text(DAY) }) : null) }) })
-        app.mount(el)
-        await nextTick()
-        state.on = false
-        await nextTick()
-        asked.length = 0
-        state.on = true
-        await nextTick()
-        assert.deepEqual(asked, ['flip-clock'])
-        app.unmount()
-        el.remove()
-    } finally {
-        delete Element.prototype.getAnimations
-    }
-})
+    await set(view, { showDays: false, showSeconds: false })
+    assert.deepEqual(view.still(), [false, false, false, false])
+    await set(view, { showDays: true })
+    assert.deepEqual(view.still(), [true, false, false, false], 'the card that is back rests')
 
-test('mounts all the same where the animations cannot be skipped', async () => {
-    Element.prototype.getAnimations = () => {
-        throw new Error('not supported')
-    }
-    try {
-        const view = mount({ deadline: text(90) })
-        await nextTick()
-        assert.equal(view.digits(), '00:00:01:30')
-        assert.deepEqual(view.errors, [])
-    } finally {
-        delete Element.prototype.getAnimations
-    }
+    await seconds(1)
+    await set(view, { showSeconds: true })
+    assert.deepEqual(view.still(), [true, false, false, true], 'also one that moved while it was hidden')
+    await seconds(1)
+    assert.deepEqual(view.still(), [true, false, false, false], 'and it plays its flips again')
+
+    const el = document.body.appendChild(document.createElement('div'))
+    const state = reactive({ on: true })
+    const app = createApp({ render: () => h(KeepAlive, null, { default: () => (state.on ? h(lib.Countdown, { deadline: text(DAY) }) : null) }) })
+    app.mount(el)
+    await nextTick()
+    const still = () => [...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.classList.contains('flip--still'))
+    const pieces = [...el.querySelectorAll('.flip-clock__piece')]
+    clock.tick(1000)
+    await nextTick()
+    assert.deepEqual(still(), [false, false, false, false])
+    state.on = false
+    await nextTick()
+    assert.equal(el.querySelectorAll('.flip-clock__piece').length, 0)
+    // The clock goes on while the component is put away.
+    clock.tick(1000)
+    await nextTick()
+    state.on = true
+    await nextTick()
+    assert.ok(pieces.every((piece, i) => piece === el.querySelectorAll('.flip-clock__piece')[i]), 'the same cards are back')
+    assert.deepEqual(still(), [true, true, true, true])
+    app.unmount()
+    el.remove()
 })
 
 test('gives the four cards of an instance ids that end in the same UUID', async () => {

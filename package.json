@@ -36,6 +36,7 @@
   "scripts": {
     "build": "rollup -c",
     "test": "npm run build && node --test --test-timeout=60000",
+    "test:vue": "node build/vue-versions.mjs",
     "prepack": "npm run build",
     "prepublishOnly": "npm test"
   },
@@ -44,6 +45,7 @@
   },
   "devDependencies": {
     "@vue/compiler-sfc": "3.2.47",
+    "@vue/server-renderer": "^3.5.48",
     "acorn": "^8.19.2",
     "esbuild": "^0.28.2",
     "jsdom": "^29.1.1",

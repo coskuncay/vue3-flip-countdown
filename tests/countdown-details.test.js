@@ -44,8 +44,10 @@ test('renders the markup of 0.1.x without the flip animation, without labels and
         `<span class="flip-clock__piece flip" data-v-3d37764e="" id="flip-card-${unit}-ID"${hidden ? ' style="display: none;"' : ''}>` +
         `<div data-v-3d37764e=""><span class="no-animation__card" data-v-3d37764e="">${value}</span></div><!----></span>`
 
+    // One class is new: the cards came to their values without a flip, where 0.1.x played one.
+    assert.deepEqual(view.still(), [true, true, true, true])
     assert.equal(
-        html(view.el),
+        html(view.el).replace(/ flip--still/g, ''),
         '<div class="flip-clock" data-v-3d37764e="" style="--74563187: #EC685C; --67c89d8f: #EC685C; --2d4d4d0a: #222222; --03f557d4: #222222; --26359bf9: #393939;">' +
             card('days', '01') + card('hours', '02', true) + card('minutes', '03') + card('seconds', '04') +
             '</div>'

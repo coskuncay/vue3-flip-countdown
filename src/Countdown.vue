@@ -28,7 +28,6 @@ import {
     onDeactivated,
     onMounted,
     onUnmounted,
-    onUpdated,
     toRefs,
     ref,
     watch
@@ -59,75 +58,10 @@ const uniqueId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (
 // Said once: the component is rendered by another copy of Vue than the one imported above.
 let warnedAboutVue = false;
 
-// The names of the two animations of a flip. The stylesheet ends them with the scope id.
-const flipAnimation = /^flip(Top|Bottom)-/;
-
-// Elements whose flips are to be finished, collected until the code that is running is done.
-// A page with many countdowns mounts them in one go: looking at the animations of the page
-// once for all of them, instead of once for each, keeps that quick.
-let unfinished = [];
-
-const finish = (animation) => {
-    try {
-        animation.finish();
-    } catch (e) {
-        // then it plays
-    }
-}
-
-// Whether an animation runs on one of some elements, or on something inside one.
-const runsIn = (animation, elements) => {
-    for (let node = animation.effect && animation.effect.target; node; node = node.parentNode) {
-        if (elements.has(node)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-const finishFlips = () => {
-    const elements = unfinished;
-    unfinished = [];
-    try {
-        // One element is asked itself. Several are sorted by the document, shadow root or
-        // detached tree they are in, and that is asked once for all of them.
-        const places = new Map();
-        elements.forEach((el) => {
-            const place = elements.length > 1 && el.getRootNode ? el.getRootNode() : el;
-            places.set(place, (places.get(place) || new Set()).add(el));
-        });
-        places.forEach((inside, place) => {
-            if (!place.getAnimations) {
-                inside.forEach((el) => {
-                    el.getAnimations({ subtree: true }).forEach((animation) => {
-                        if (flipAnimation.test(animation.animationName)) {
-                            finish(animation);
-                        }
-                    });
-                });
-                return;
-            }
-            place.getAnimations({ subtree: true }).forEach((animation) => {
-                if (flipAnimation.test(animation.animationName) && (inside.has(place) || runsIn(animation, inside))) {
-                    finish(animation);
-                }
-            });
-        });
-    } catch (e) {
-        // Where the browser cannot do this, the flips play.
-    }
-}
-
-// Jumps to the end of the flip animations that are running on an element and below it, before
-// the page is painted again. An animation that the page runs on the component is left alone.
-const skipFlips = (el) => {
-    if (el && el.getAnimations) {
-        if (!unfinished.length) {
-            Promise.resolve().then(finishFlips);
-        }
-        unfinished.push(el);
-    }
-}
+// A card that is moved without a flip gets this class next to `flip`. The stylesheet then
+// shows the card where its flip ends and starts no animation, so nothing is played and no
+// animation event is sent, in any browser. The next flip of the card takes the class away.
+const still = 'flip--still';
 
 export default {
     name: 'vue3-flip-countdown',
@@ -149,8 +83,10 @@ export default {
         } = toRefs(props);
 
         // The element this instance is about to take over, if the server rendered its markup.
+        // An element that is in no parent is what an earlier mount of the same vnode left behind.
         const instance = getCurrentInstance();
-        const serverEl = instance && instance.vnode && instance.vnode.el;
+        const givenEl = instance && instance.vnode && instance.vnode.el;
+        const serverEl = givenEl && givenEl.parentNode ? givenEl : null;
 
         // The root element. It is read from the instance rather than through a template ref:
         // a ref would stop the whole app from mounting where the component is rendered by
@@ -255,33 +191,46 @@ export default {
             }
         }
 
-        // Plays the flip animation of a card. One that has played before starts over when the
-        // class is taken away, the layout is worked out and the class is put back.
-        const flip = (idx) => {
+        // Plays the flip animation of a card. One that has the class already starts over when
+        // the class is taken away, the layout is worked out and the class is put back. Quietly,
+        // the card gets the class without the animation.
+        const flip = (idx, quietly) => {
             const el = cardElement(idx);
             if (el) {
+                if (quietly) {
+                    el.classList.add('flip', still);
+                    return;
+                }
                 if (el.classList.contains('flip')) {
-                    el.classList.remove('flip');
+                    el.classList.remove('flip', still);
                     void el.offsetWidth;
                 }
                 el.classList.add('flip');
             }
         }
 
-        const updateTime = (idx, newValue) => {
+        // Keeps a card that has flipped from playing that flip once more.
+        const settle = (idx) => {
+            const el = cardElement(idx);
+            if (el && el.classList.contains('flip')) {
+                el.classList.add(still);
+            }
+        }
+
+        const updateTime = (idx, newValue, quietly) => {
             const d = timeData.value[idx];
             if (newValue !== d.current) {
                 d.previous = d.current;
                 d.current = newValue;
-                flip(idx);
+                flip(idx, quietly);
             }
         }
 
-        const updateAllCards = () => {
-            updateTime(0, days.value);
-            updateTime(1, hours.value);
-            updateTime(2, minutes.value);
-            updateTime(3, seconds.value);
+        const updateAllCards = (quietly) => {
+            updateTime(0, days.value, quietly);
+            updateTime(1, hours.value, quietly);
+            updateTime(2, minutes.value, quietly);
+            updateTime(3, seconds.value, quietly);
         }
 
         // Time left at the last tick. `timeElapsed` is decided from one tick to the next and
@@ -295,12 +244,12 @@ export default {
         // Works out the time to show at a second and moves the cards to it. At a tick it also
         // emits `timeElapsed` when a countdown drops to zero: the deadline is reached, or `stop`
         // is set while time is left. Counting up never emits it, nor does switching to or from it.
-        const update = (isTick, second) => {
+        const update = (isTick, second, quietly) => {
             const left = date.value - second;
             // No deadline, no time left: `date` is not a number after an invalid deadline.
             const value = stop.value || !date.value ? 0 : Math.max(countUp.value ? -left : left, 0);
             diff.value = value;
-            updateAllCards();
+            updateAllCards(quietly);
             if (isTick) {
                 const remaining = countUp.value ? 0 : value;
                 const elapsed = !countUp.value && remaining === 0 && counted !== 0;
@@ -316,10 +265,7 @@ export default {
         // Server-rendered cards are on screen showing 00, so those do flip. `now` is left to
         // the timer, so that the first tick is the same one that 0.1.x had.
         const showNow = () => {
-            update(false, Math.trunc(new Date().getTime() / 1000));
-            if (!hydrated) {
-                skipFlips(rootElement());
-            }
+            update(false, Math.trunc(new Date().getTime() / 1000), !hydrated);
         }
 
         const startTimer = () => {
@@ -390,21 +336,14 @@ export default {
         // An element that comes back on screen starts its animations over, so a card that is
         // shown again would replay its last flip. The same goes for the whole component when
         // <KeepAlive> brings it back.
-        const shownAgain = [];
-
         watch([showDays, showHours, showMinutes, showSeconds], (visible, hidden) => {
             visible.forEach((value, idx) => {
                 timeData.value[idx].show = value;
                 if (value && !hidden[idx]) {
-                    shownAgain.push(idx);
+                    settle(idx);
                 }
             });
         })
-
-        // By now the render has put the cards back on screen.
-        onUpdated(() => {
-            shownAgain.splice(0).forEach((idx) => skipFlips(cardElement(idx)));
-        });
 
         // <KeepAlive> also calls this hook when the component is mounted, which is not a return.
         let deactivated = false;
@@ -416,7 +355,7 @@ export default {
         onActivated(() => {
             if (deactivated) {
                 deactivated = false;
-                skipFlips(rootElement());
+                timeData.value.forEach((d, idx) => settle(idx));
             }
         });
 
@@ -794,6 +733,20 @@ export default {
     transform-origin: center top;
     animation-fill-mode: both;
     animation: flipBottom 0.6s cubic-bezier(0.15, 0.45, 0.28, 1);
+}
+
+// A card that was moved without a flip rests where the flip ends: the flap with the earlier
+// value is turned away, and nothing is animated.
+.flip.flip--still .flip-card__back::before,
+.flip.flip--still .flip-card__back-4digits::before {
+    animation: none;
+    transform: rotateX(-90deg);
+    opacity: 0;
+}
+
+.flip.flip--still .flip-card__bottom,
+.flip.flip--still .flip-card__bottom-4digits {
+    animation: none;
 }
 
 @keyframes flipTop {

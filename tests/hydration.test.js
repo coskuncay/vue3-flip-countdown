@@ -10,7 +10,7 @@ installDom()
 const clock = installClock('2030-06-15T10:00:00.250')
 
 const { createSSRApp, h, KeepAlive, nextTick } = require('vue')
-const { renderToString } = require('vue/server-renderer')
+const { renderToString } = require('@vue/server-renderer')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 
 const create = (warnings = []) => {
@@ -25,18 +25,12 @@ test('hydrates server-rendered markup without a mismatch, then flips to the time
     assert.equal(clock.timers, 0, 'no timer runs on the server')
     const elements = [...el.querySelectorAll('*')]
 
-    let skipped = false
-    Element.prototype.getAnimations = () => {
-        skipped = true
-        return []
-    }
     const warnings = []
     const app = create(warnings)
     app.mount(el)
-    delete Element.prototype.getAnimations
-    assert.equal(skipped, false, 'the flip from the server-rendered 00 is played')
     const digits = () => [...el.querySelectorAll('.flip-card__top')].map((b) => b.textContent).join(':')
     const pieces = [...el.querySelectorAll('.flip-clock__piece')]
+    assert.deepEqual(pieces.map((piece) => piece.className), Array(4).fill('flip-clock__piece flip'), 'the flip from the server-rendered 00 is played')
 
     assert.deepEqual(warnings, [])
     // Compared one by one: assert.deepEqual would compare what the elements look like, not which they are.
@@ -65,11 +59,6 @@ test('inside <KeepAlive> too, the flip from the server-rendered 00 is played', a
     el.innerHTML = await renderToString(view())
     const fromServer = el.querySelector('.flip-clock')
 
-    let asked = 0
-    Element.prototype.getAnimations = () => {
-        asked++
-        return []
-    }
     try {
         const app = view()
         app.config.warnHandler = () => {}
@@ -77,16 +66,13 @@ test('inside <KeepAlive> too, the flip from the server-rendered 00 is played', a
         await nextTick()
         await nextTick()
         // Up to Vue 3.2.25 the markup of <KeepAlive> does not hydrate: Vue builds the content anew,
-        // and the countdown is mounted like any other.
-        if (el.querySelector('.flip-clock') === fromServer) {
-            assert.equal(asked, 0)
-        }
+        // and the countdown is mounted like any other, without a flip.
+        const played = el.querySelector('.flip-clock') === fromServer
         // the test before this one has let a second pass
         assert.match([...el.querySelectorAll('.flip-card__top')].map((b) => b.textContent).join(':'), /^01:02:03:0[34]$/)
-        assert.deepEqual([...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.classList.contains('flip')), [true, true, true, true])
+        assert.deepEqual([...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.className), Array(4).fill(played ? 'flip-clock__piece flip' : 'flip-clock__piece flip flip--still'))
         app.unmount()
     } finally {
-        delete Element.prototype.getAnimations
         el.remove()
     }
 })

@@ -52,6 +52,28 @@ test('the stylesheet reads exactly the custom properties the component sets', as
     assert.deepEqual(used, set)
 })
 
+test('a card at rest has no animation: every rule that starts one has a rule that takes it away', () => {
+    // The rules, by selector. The stylesheet is minified: no rule is nested but @media and @keyframes.
+    const rules = new Map()
+    css.replace(/([^{}]+)\{([^{}]*)\}/g, (rule, selectors, declarations) => {
+        selectors.split(',').forEach((selector) => rules.set(selector.trim(), (rules.get(selector.trim()) || '') + declarations + ';'))
+    })
+    const animated = [...rules].filter(([selector, declarations]) => /animation:(?!none)/.test(declarations)).map(([selector]) => selector)
+    assert.deepEqual(animated, [
+        '.flip .flip-card__back[data-v-3d37764e]:before', '.flip .flip-card__back-4digits[data-v-3d37764e]:before',
+        '.flip .flip-card__bottom[data-v-3d37764e]', '.flip .flip-card__bottom-4digits[data-v-3d37764e]',
+    ])
+    animated.forEach((selector) => {
+        const atRest = rules.get(selector.replace(/^\.flip /, '.flip.flip--still '))
+        assert.match(atRest || '', /animation:none/, selector)
+        // the rule comes later in the file and is more specific, so it wins either way
+        assert.ok(css.indexOf(selector.replace(/^\.flip /, '.flip.flip--still ')) > css.indexOf(selector), selector)
+    })
+    // The flap with the earlier value is where the flip leaves it: turned away and not to be seen.
+    assert.match(rules.get('.flip.flip--still .flip-card__back[data-v-3d37764e]:before'), /transform:rotateX\(-90deg\);opacity:0/)
+    assert.match(css, /@keyframes flipTop-3d37764e\{[^@]*to\{transform:rotateX\(-90deg\);opacity:0\}\}/, 'the last step of the animation of that flap')
+})
+
 test('the stylesheet is the one that was compared with 0.1.6 in a browser', () => {
     const checked = fs.readFileSync(path.join(__dirname, 'fixtures', 'vue3-flip-countdown.css'), 'utf8')
     assert.ok(css === checked, 'dist/vue3-flip-countdown.css differs from tests/fixtures/vue3-flip-countdown.css. ' +

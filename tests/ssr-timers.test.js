@@ -18,7 +18,7 @@ for (const name of ['setInterval', 'setTimeout']) {
 }
 
 const { createSSRApp, h } = require('vue')
-const { renderToString } = require('vue/server-renderer')
+const { renderToString } = require('@vue/server-renderer')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 
 test('rendering on the server starts no timer', async () => {

@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { JSDOM } = require('jsdom')
 const { createSSRApp, h, resolveComponent } = require('vue')
-const { renderToString } = require('vue/server-renderer')
+const { renderToString } = require('@vue/server-renderer')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 
 const deadline = '2999-12-31 23:59:59'

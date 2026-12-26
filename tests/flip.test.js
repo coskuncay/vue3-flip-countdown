@@ -114,26 +114,51 @@ test('nothing flips when there is no time left from the start', async () => {
     })
 })
 
-test('finishes the animations of its own cards when it is mounted, and no others', async () => {
-    const calls = []
-    Element.prototype.getAnimations = function (options) {
-        const call = { element: this, options, finished: [] }
-        calls.push(call)
-        return ['flipTop-3d37764e', 'flipBottom-3d37764e', 'fadeIn'].map((animationName) => ({ animationName, finish: () => call.finished.push(animationName) }))
-    }
-    try {
-        const view = mount({ deadline: text(DAY) })
-        await nextTick()
-        assert.equal(calls.length, 1)
-        assert.ok(calls[0].element === view.root(), 'the root element of the component is asked, not the page or the element around it')
-        assert.deepEqual(calls[0].options, { subtree: true }, 'the animations run on the cards inside the root element')
-        assert.deepEqual(calls[0].finished, ['flipTop-3d37764e', 'flipBottom-3d37764e'], 'every flip is finished, and nothing that the page animates')
+test('a card that was moved without a flip plays the next one from the start', async () => {
+    const view = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 4) })
+    await nextTick()
+    assert.deepEqual(view.flipped(), [true, true, true, true])
+    assert.deepEqual(view.still(), [true, true, true, true], 'at rest: the stylesheet starts no animation for these')
 
-        await seconds(2)
-        assert.equal(calls.length, 1, 'later flips are played')
+    // The class that keeps the animation away goes together with `flip`, before the layout is
+    // worked out. Only then is `flip` put back: the browser has seen the card without both.
+    const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    const reads = []
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get() {
+            reads.push([this, this.className])
+            return 0
+        },
+    })
+    try {
+        await seconds(1)
     } finally {
-        delete Element.prototype.getAnimations
+        if (offsetWidth) {
+            Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offsetWidth)
+        } else {
+            delete HTMLElement.prototype.offsetWidth
+        }
     }
+    const card = view.pieces()[3]
+    assert.equal(reads.length, 1)
+    assert.ok(reads[0][0] === card)
+    assert.equal(reads[0][1], 'flip-clock__piece')
+    assert.equal(card.className, 'flip-clock__piece flip')
+    assert.deepEqual(view.still(), [true, true, true, false], 'the cards that did not move stay at rest')
+})
+
+test('a card moved several times before the first tick still rests, with the class once', async () => {
+    const view = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 4) })
+    await nextTick()
+    view.state.deadline = text(2 * DAY + 5 * 3600 + 6 * 60 + 7)
+    await nextTick()
+    view.state.stop = true
+    await nextTick()
+    view.state.stop = false
+    await nextTick()
+    assert.equal(view.digits(), '02:05:06:07')
+    assert.deepEqual(view.pieces().map((piece) => piece.className), Array(4).fill('flip-clock__piece flip flip--still'))
 })
 
 test('new labels keep the cards: same elements, same order, same state', async () => {
@@ -171,7 +196,7 @@ test('the first flip of a card does not make the browser work out the layout', a
         assert.deepEqual(view.flipped(), [true, true, true, true])
         assert.equal(reads, 0)
         await seconds(1)
-        assert.equal(reads, 1, 'the second flip of the seconds card does')
+        assert.equal(reads, 1, 'the flip of the seconds card at the first tick does')
     } finally {
         if (offsetWidth) {
             Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offsetWidth)
@@ -181,35 +206,38 @@ test('the first flip of a card does not make the browser work out the layout', a
     }
 })
 
-test('many countdowns that are mounted together look at the animations of the page once', async () => {
+test('mounting many countdowns asks the browser for no layout and no animations', async () => {
+    // Either would be worked out once for every countdown, before the page is painted.
     const el = document.body.appendChild(document.createElement('div'))
-    const outside = document.body.appendChild(document.createElement('b'))
-    const finished = []
-    let perElement = 0
-    let perDocument = 0
-    Element.prototype.getAnimations = () => {
-        perElement++
+    const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    let asked = 0
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get() {
+            asked++
+            return 0
+        },
+    })
+    Element.prototype.getAnimations = document.getAnimations = () => {
+        asked++
         return []
     }
-    document.getAnimations = () => {
-        perDocument++
-        const animation = (animationName, target) => ({ animationName, effect: { target }, finish: () => finished.push(`${animationName} in ${target.parentElement.className || target.tagName}`) })
-        const card = el.querySelector('.flip-card__back')
-        // one flip inside a countdown, a flip somewhere else on the page, and another animation inside a countdown
-        return [animation('flipTop-3d37764e', card), animation('flipTop-3d37764e', outside), animation('fadeIn', card)]
-    }
-    const app = createApp({ render: () => Array.from({ length: 40 }, (_, i) => h(lib.Countdown, { key: i, deadline: text(DAY + i) })) })
+    const app = createApp({ render: () => Array.from({ length: 40 }, (_, i) => h(lib.Countdown, { key: i, deadline: text(DAY + 1 + i) })) })
     try {
         app.mount(el)
         await nextTick()
         assert.equal(el.querySelectorAll('.flip-clock').length, 40)
-        assert.deepEqual([perDocument, perElement], [1, 0])
-        assert.deepEqual(finished, ['flipTop-3d37764e in flip-clock__card flip-card'], 'and finish the flips of the countdowns only')
+        assert.equal(el.querySelectorAll('.flip-clock__piece.flip.flip--still').length, 80, 'the days and seconds cards of each were moved')
+        assert.equal(asked, 0)
     } finally {
+        if (offsetWidth) {
+            Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offsetWidth)
+        } else {
+            delete HTMLElement.prototype.offsetWidth
+        }
         delete Element.prototype.getAnimations
         delete document.getAnimations
         app.unmount()
         el.remove()
-        outside.remove()
     }
 })

@@ -36,8 +36,10 @@ function createMounter(vue, component, clock) {
         view.ids = () => view.pieces().map((piece) => piece.id)
         // Which cards carry the class that plays the flip animation.
         view.flipped = () => view.pieces().map((piece) => piece.classList.contains('flip'))
+        // Which of them rest at the end of their flip: moved without the animation.
+        view.still = () => view.pieces().map((piece) => piece.classList.contains('flip--still'))
         // Takes the class away, so that the next look at flipped() shows the flips since now.
-        view.clearFlips = () => view.pieces().forEach((piece) => piece.classList.remove('flip'))
+        view.clearFlips = () => view.pieces().forEach((piece) => piece.classList.remove('flip', 'flip--still'))
         view.unmount = () => {
             app.unmount()
             el.remove()

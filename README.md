@@ -115,8 +115,14 @@ export default {
     const deadline = '2030-12-31T23:59:59.000Z'
     return {
       deadline,
-      // with less than two seconds left the event may not come any more
-      expired: new Date(deadline) - new Date() < 2000,
+      expired: new Date(deadline) <= new Date(),
+    }
+  },
+  mounted() {
+    // the event may not come for a deadline that passes during the first ticks
+    const left = new Date(this.deadline) - new Date()
+    if (left > 0 && left < 3000) {
+      setTimeout(() => { this.expired = true }, left)
     }
   }
 }
@@ -151,7 +157,7 @@ Use one of `deadlineISO`, `deadlineDate` or `deadline`. If more than one is give
 
 The props can change while the component is on the page. The cards move once a second, so a new deadline, `stop` and `countUp` show at the next tick: the cards flip from the old time to the new one. (Until the first tick after the component is mounted they show at once.)
 
-Setting `deadlineISO` or `deadlineDate` to an empty value, or to one that cannot be read as a date, changes nothing: the countdown keeps the deadline it has. `deadline` is stricter, as it always was: without a value it goes back to the default of 32 days, and an empty or unreadable one raises an error while the countdown keeps running. To take the countdown away while its deadline is loading, use `v-if`.
+Setting `deadlineISO` or `deadlineDate` to an empty value, or to one that cannot be read as a date, changes nothing: the countdown keeps the deadline it has. `deadline` is stricter, as it always was: without a value it goes back to the default of 32 days, and an empty or unreadable one raises an error. The countdown then keeps running on the deadline it has. (A development build of Vue stops updating the app after an error that nothing handles, as it does for any error in a watcher.) To take the countdown away while its deadline is loading, use `v-if`.
 
 Because the deadline is followed, pass a value that stays the same from one render to the next. A deadline worked out from the current time inside the template is a new deadline every time the parent renders, and the countdown starts over:
 
@@ -245,7 +251,7 @@ export {}
 **The countdown shows nothing, or stays at 00.** The app has two copies of Vue, and the countdown runs on the other one. The browser console says so. `npm ls vue` (or `yarn why vue`) shows where they come from. Since 0.2.0 the package uses the `vue` of the app, so updating the package is usually enough. In a workspace with several Vue versions, point the bundler at one copy:
 
 ```js
-// vite.config.js (not needed with @vitejs/plugin-vue, which does this itself)
+// vite.config.js (@vitejs/plugin-vue 4 and newer does this itself for the browser build)
 export default { resolve: { dedupe: ['vue'] } }
 
 // webpack.config.js (with Vue CLI: under configureWebpack in vue.config.js)
@@ -261,6 +267,8 @@ npm test
 ```
 
 `npm test` builds `dist` and runs the tests in `tests`. `npm run build` only builds. The tests need Node 20.19, 22.13, or 24 and newer.
+
+`npm run test:vue` runs the same tests on older versions of Vue, down to 3.2.0, each installed in a temporary directory. `npm run test:vue -- 3.4.38` runs them on the version named.
 
 # References
 

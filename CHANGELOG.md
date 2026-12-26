@@ -12,7 +12,7 @@ yarn add vue3-flip-countdown@latest
 pnpm add vue3-flip-countdown@latest
 ```
 
-A page that loads the package from a CDN without a version in the address gets 0.2.0 as soon as it is published. Put `@0.1.6` in the address to stay.
+A page that loads the package from a CDN without a version in the address moves to 0.2.0 by itself once it is published. Put `@0.1.6` in the address to stay.
 
 ### Fixed
 
@@ -43,6 +43,7 @@ A page that loads the package from a CDN without a version in the address gets 0
 
 - `timeElapsed` is emitted exactly when it was before: when a tick of the clock finds no time left and the tick before it found some. So it is not emitted when the deadline has already passed at the moment the component is mounted ([#10](https://github.com/coskuncay/vue3-flip-countdown/issues/10)), and nothing that happens before the first tick can emit it. The README shows how to handle a deadline that has passed.
 - `stop` shows zeros and emits `timeElapsed`, as before.
+- The markup, the ids and the class names are those of 0.1.x, and a card whose number has changed has the class `flip`. One class is new next to it: `flip--still`, on a card that came to its number without a flip (when the component is mounted, or when a hidden card is shown again). It goes away with the next flip of the card. No animation runs on such a card, so the first `animationstart` and `animationend` events that reach the page from the countdown come with the first tick, as they did.
 - From the first tick on, a new deadline, `stop` and `countUp` take effect at the next tick of the clock, as a new `deadline` did before.
 
 ### Worth checking when you upgrade
@@ -51,7 +52,7 @@ A page that loads the package from a CDN without a version in the address gets 0
 - **A deadline worked out from the current time inside a template.** For the same reason `:deadlineDate="new Date(Date.now() + 60000)"` is a new deadline every time the parent renders, and the countdown starts over. If the parent renders often, it never reaches zero. If the `timeElapsed` handler itself changes something that the parent shows, the countdown reaches zero, starts over and emits `timeElapsed` again, once for every period. Work the deadline out once, in `data()` or `setup()`. (A `deadline` written like this has always behaved so.)
 - **The first second.** The cards no longer show `00` and flip to the time left after a second; they show it at once, and a prop that changes during that second shows at once too. A component that is mounted without a deadline and given one later therefore shows the built-in default (32 days) until then, where it used to show `00` for up to a second. Mount it with `v-if` once the deadline is known.
 - **Props that used to be read once.** `labels`, `showDays`, `showHours`, `showMinutes` and `showSeconds` are applied when they change after mount.
-- **Vue.** The package needs Vue 3.2 or newer, as 0.1.x did in practice: on Vue 3.0 or 3.1, where 0.1.x installed but showed nothing, npm now refuses the upgrade (`ERESOLVE`). It no longer installs `vue` itself, so `vue` has to be in the dependencies of the app, which it nearly always is; if a build with Yarn 1 cannot find `vue` after the upgrade, add it there. With a pre-release of Vue other than 3.6, npm may need `--legacy-peer-deps`. In a workspace that holds several versions of Vue, the package now runs on the one that the package manager puts next to it, see Troubleshooting in the README.
+- **Vue.** The package needs Vue 3.2 or newer, as 0.1.x did in practice. On Vue 3.0 or 3.1, where 0.1.x installed but showed nothing, npm now moves `vue` to a current 3.x if the range in the app allows it (`^3.1.0` does), and refuses the upgrade (`ERESOLVE`) if `vue` is pinned. The package no longer installs `vue` itself, so `vue` has to be in the dependencies of the app, which it nearly always is; if a build with Yarn 1 cannot find `vue` after the upgrade, add it there. With a pre-release of Vue other than 3.6, npm may need `--legacy-peer-deps`. In a workspace that holds several versions of Vue, the package now runs on the one that the package manager puts next to it, see Troubleshooting in the README.
 - **TypeScript.** The package has its own types now. A `declare module 'vue3-flip-countdown'` shim still works but hides them, so remove it; a `// @ts-expect-error` above the import has to go.
 - **ESLint.** With `eslint-plugin-import`, `import Countdown from 'vue3-flip-countdown'` is reported by `import/no-named-as-default`, because the default export is the plugin and `Countdown` is also the name of the component export. Give the default import another name, as the README does now.
 - **More than one app on a page.** `app.use()` used to register the component only in the first app. Every app gets it now.

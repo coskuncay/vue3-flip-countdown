@@ -65,7 +65,7 @@ test('uses nothing of Vue that Vue 3.2.0 does not have', () => {
     assert.deepEqual(imports.sort(), [
         'Fragment', 'computed', 'createCommentVNode', 'createElementBlock', 'createElementVNode', 'getCurrentInstance',
         'normalizeClass', 'normalizeStyle', 'onActivated', 'onBeforeMount', 'onDeactivated', 'onMounted', 'onUnmounted',
-        'onUpdated', 'openBlock', 'ref', 'renderList', 'toDisplayString', 'toRefs', 'vShow', 'watch', 'withDirectives',
+        'openBlock', 'ref', 'renderList', 'toDisplayString', 'toRefs', 'vShow', 'watch', 'withDirectives',
     ])
 })
 

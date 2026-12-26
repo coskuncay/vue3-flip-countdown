@@ -39,7 +39,7 @@ function intoTheNextSecond() {
     clock.tick(800)
 }
 
-// The name of what was asked for its animations: a card by its id, anything else by its class.
+// The name of an element: a card by its id without the random part, anything else by its class.
 const named = (el) => el.id.replace(/-[0-9a-f-]{36}$/, '') || el.className
 
 test('until the first tick a change shows at once, counted from the time the clock has by then', async () => {
@@ -164,42 +164,27 @@ test('the ids are put on the cards, not on an element that a directive added to 
 })
 
 test('a card that was shown again plays its flips from then on', async () => {
-    const asked = []
-    Element.prototype.getAnimations = function () {
-        asked.push(named(this))
-        return []
-    }
-    try {
-        const view = mount({ deadline: text(DAY) })
-        await seconds(1)
-        await set(view, { showSeconds: false })
-        asked.length = 0
-        await set(view, { showSeconds: true })
-        assert.deepEqual(asked, ['flip-card-seconds'], 'its last flip is finished once, when it comes back')
+    const view = mount({ deadline: text(DAY) })
+    await seconds(1)
+    await set(view, { showSeconds: false })
+    await set(view, { showSeconds: true })
+    assert.deepEqual(view.still(), [false, false, false, true], 'its last flip is not played once more when it comes back')
 
-        asked.length = 0
-        await seconds(2)
-        await set(view, { labels: { days: 'd', hours: 'h', minutes: 'm', seconds: 's' } })
-        assert.deepEqual(asked, [], 'later renders leave its animations alone')
-    } finally {
-        delete Element.prototype.getAnimations
-    }
+    await seconds(2)
+    assert.deepEqual(view.still(), [false, false, false, false])
+    await set(view, { labels: { days: 'd', hours: 'h', minutes: 'm', seconds: 's' } })
+    assert.deepEqual(view.still(), [false, false, false, false], 'later renders leave the cards alone')
 })
 
-test('finishes the flip animations of its own stylesheet only, whatever the page calls its own', async () => {
-    const finished = []
-    // animate.css has flip, flipInX and flipOutY; a page may have keyframes called flipTop as well.
-    const page = ['flip', 'flipInX', 'flipOutY', 'flipTop', 'flipBottom', 'flipTopbar-1', 'card-flipTop-1', 'unflipBottom-3d37764e']
-    const own = ['flipTop-3d37764e', 'flipBottom-3d37764e']
-    Element.prototype.getAnimations = () => [...page, ...own].map((animationName) => ({ animationName, finish: () => finished.push(animationName) }))
-    try {
-        const view = mount({ deadline: text(DAY) })
-        await nextTick()
-        assert.deepEqual(finished, own)
-        assert.deepEqual(view.errors, [])
-    } finally {
-        delete Element.prototype.getAnimations
-    }
+test('a card that never moved gets no class when it is shown again or comes back', async () => {
+    // 0.1.x gave `flip` to the cards whose number had changed, and to no others.
+    const view = mount({ deadline: text(90) })
+    await seconds(1)
+    await set(view, { showDays: false })
+    await set(view, { showDays: true })
+    assert.deepEqual(view.pieces().map((piece) => piece.className), [
+        'flip-clock__piece', 'flip-clock__piece', 'flip-clock__piece flip flip--still', 'flip-clock__piece flip',
+    ])
 })
 
 test('deadlineISO and deadlineDate may be null or empty when it is mounted, as in 0.1.x', async () => {
