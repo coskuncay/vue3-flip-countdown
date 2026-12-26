@@ -245,8 +245,9 @@ export {}
 // vite.config.js
 export default { resolve: { dedupe: ['vue'] } }
 
-// webpack.config.js
-module.exports = { resolve: { alias: { vue: require.resolve('vue') } } }
+// webpack.config.js (with Vue CLI: under configureWebpack in vue.config.js)
+const path = require('path')
+module.exports = { resolve: { alias: { vue: path.dirname(require.resolve('vue/package.json')) } } }
 ```
 
 ## Development
