@@ -79,14 +79,16 @@ export default {
             showSeconds,
             labels,
             deadlineDate,
-            deadlineISO
+            deadlineISO,
+            flipAnimation
         } = toRefs(props);
 
         // The element this instance is about to take over, if the server rendered its markup.
-        // An element that is in no parent is what an earlier mount of the same vnode left behind.
+        // Cards from the server have no ids. A vnode that Vue renders once more brings the
+        // element of its earlier mount along, and the cards of that one have them.
         const instance = getCurrentInstance();
         const givenEl = instance && instance.vnode && instance.vnode.el;
-        const serverEl = givenEl && givenEl.parentNode ? givenEl : null;
+        const serverEl = givenEl && ![].some.call(givenEl.children || [], (child) => child.id) ? givenEl : null;
 
         // The root element. It is read from the instance rather than through a template ref:
         // a ref would stop the whole app from mounting where the component is rendered by
@@ -343,6 +345,14 @@ export default {
                     settle(idx);
                 }
             });
+        })
+
+        // The same when `flipAnimation` is switched on: the cards are made anew, inside pieces
+        // that still have the class of their last flip.
+        watch(flipAnimation, (animated) => {
+            if (animated) {
+                timeData.value.forEach((d, idx) => settle(idx));
+            }
         })
 
         // <KeepAlive> also calls this hook when the component is mounted, which is not a return.
@@ -735,12 +745,16 @@ export default {
     animation: flipBottom 0.6s cubic-bezier(0.15, 0.45, 0.28, 1);
 }
 
-// A card that was moved without a flip rests where the flip ends: the flap with the earlier
-// value is turned away, and nothing is animated.
+// A card that was moved without a flip rests where the flip ends, with nothing animated: the
+// flap with the earlier value is turned away and not to be seen. It stops one degree short
+// of the end. Turned all the way it takes up no room at all, and Chromium, which sorts the
+// parts of a card into layers by the room they take up, then draws the card a little
+// differently from one that has flipped: the line between the halves gets fainter where
+// something around the countdown has a transform.
 .flip.flip--still .flip-card__back::before,
 .flip.flip--still .flip-card__back-4digits::before {
     animation: none;
-    transform: rotateX(-90deg);
+    transform: rotateX(-89deg);
     opacity: 0;
 }
 

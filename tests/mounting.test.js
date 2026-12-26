@@ -40,6 +40,34 @@ test('the ids of the first render are the ones the cards keep', async () => {
     }
 })
 
+test('a vnode that is rendered in several places at once has its ids in the first render everywhere', async () => {
+    // Vue hands the later places a copy of the vnode with the element of the first one on it.
+    // That element is in the page, but it is no markup from a server: its cards have ids.
+    const el = document.body.appendChild(document.createElement('div'))
+    const found = []
+    const look = { mounted: (root) => found.push([...root.children].map((piece) => /^flip-card-[a-z]+-[0-9a-f-]{36}$/.test(piece.id)).join()) }
+    let vnode
+    const app = createApp({
+        render: () => {
+            vnode = vnode || withDirectives(h(lib.Countdown, { deadline: text(DAY + 5) }), [[look]])
+            return h('div', [vnode, vnode, vnode])
+        },
+    })
+    app.config.warnHandler = () => {}
+    app.mount(el)
+    try {
+        assert.deepEqual(found, Array(3).fill('true,true,true,true'), 'in the mounted hook of a directive, which runs before that of the countdown')
+        await nextTick()
+        const pieces = [...el.querySelectorAll('.flip-clock__piece')]
+        assert.equal(new Set(pieces.map((piece) => piece.id)).size, 12, 'every card has its own id')
+        assert.equal(new Set(pieces.map((piece) => piece.id.slice(-36))).size, 3, 'and every countdown its own ending')
+        assert.equal(el.querySelectorAll('.flip-clock__piece.flip.flip--still').length, 6, 'none of them flips from 00: they were not on screen before')
+    } finally {
+        app.unmount()
+        el.remove()
+    }
+})
+
 test('an element of the page inside the countdown is not taken for a card, whatever its class', async () => {
     // Only the elements that the component rendered itself are cards: those carry its scope attribute.
     const el = document.body.appendChild(document.createElement('div'))

@@ -1,7 +1,7 @@
 'use strict'
 
 // The rules of the first tick, of deadline props that change together, of the timer, the card
-// ids and the hooks that finish animations. Each test here fails on a one-line change of
+// ids and the cards that come back at rest. Each test here fails on a one-line change of
 // src/Countdown.vue that the other test files let through.
 const { test, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
@@ -174,6 +174,24 @@ test('a card that was shown again plays its flips from then on', async () => {
     assert.deepEqual(view.still(), [false, false, false, false])
     await set(view, { labels: { days: 'd', hours: 'h', minutes: 'm', seconds: 's' } })
     assert.deepEqual(view.still(), [false, false, false, false], 'later renders leave the cards alone')
+})
+
+test('cards that are made anew when flipAnimation is switched on come in at rest', async () => {
+    // 0.1.x played the last flip of every card again at that moment.
+    const view = mount({ deadline: text(DAY + 5), flipAnimation: false })
+    await seconds(1)
+    assert.deepEqual(view.pieces().map((piece) => piece.className), [
+        'flip-clock__piece flip flip--still', 'flip-clock__piece', 'flip-clock__piece', 'flip-clock__piece flip',
+    ])
+
+    await set(view, { flipAnimation: true })
+    assert.equal(view.el.querySelectorAll('.flip-card').length, 4)
+    assert.deepEqual(view.still(), [true, false, false, true])
+
+    await seconds(1)
+    assert.deepEqual(view.still(), [true, false, false, false], 'and flip with the clock from then on')
+    await set(view, { flipAnimation: false })
+    assert.deepEqual(view.still(), [true, false, false, false], 'switching it off changes no class')
 })
 
 test('a card that never moved gets no class when it is shown again or comes back', async () => {

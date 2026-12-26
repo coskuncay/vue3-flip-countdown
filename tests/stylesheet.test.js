@@ -70,7 +70,10 @@ test('a card at rest has no animation: every rule that starts one has a rule tha
         assert.ok(css.indexOf(selector.replace(/^\.flip /, '.flip.flip--still ')) > css.indexOf(selector), selector)
     })
     // The flap with the earlier value is where the flip leaves it: turned away and not to be seen.
-    assert.match(rules.get('.flip.flip--still .flip-card__back[data-v-3d37764e]:before'), /transform:rotateX\(-90deg\);opacity:0/)
+    // One degree is left: a flap that is turned all the way takes up no room, and Chromium then
+    // puts the parts of the card into other layers than after a flip. Where something around the
+    // countdown has a transform, that shows as a fainter line between the halves of the card.
+    assert.match(rules.get('.flip.flip--still .flip-card__back[data-v-3d37764e]:before'), /transform:rotateX\(-89deg\);opacity:0/)
     assert.match(css, /@keyframes flipTop-3d37764e\{[^@]*to\{transform:rotateX\(-90deg\);opacity:0\}\}/, 'the last step of the animation of that flap')
 })
 

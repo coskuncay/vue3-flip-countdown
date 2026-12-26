@@ -121,8 +121,8 @@ export default {
   mounted() {
     // the event may not come for a deadline that passes during the first ticks
     const left = new Date(this.deadline) - new Date()
-    if (left > 0 && left < 3000) {
-      setTimeout(() => { this.expired = true }, left)
+    if (left < 10000) {
+      setTimeout(() => { this.expired = true }, Math.max(left, 0))
     }
   }
 }
@@ -212,7 +212,7 @@ export default defineNuxtConfig({
 })
 ```
 
-The file holds the same styles that the JavaScript adds, so it is only needed for this case and for a page whose Content-Security-Policy forbids inline styles, where the styles that the JavaScript adds are blocked.
+The file holds the same styles that the JavaScript adds, so it is only needed for this case and for a page whose Content-Security-Policy forbids inline styles, where the styles that the JavaScript adds are blocked. If you copy the file somewhere, take it from the same version of the package as the JavaScript: the two belong together.
 
 ## Usage from a CDN
 
