@@ -55,6 +55,9 @@ const uniqueId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (
     return (c === 'x' ? random : (random % 4) + 8).toString(16);
 });
 
+// Said once: the component is rendered by another copy of Vue than the one imported above.
+let warnedAboutVue = false;
+
 export default {
     name: 'vue3-flip-countdown',
     emits: ["timeElapsed"],
@@ -82,6 +85,13 @@ export default {
         // a ref would stop the whole app from mounting where the component is rendered by
         // another copy of Vue than the one this file imports.
         const rootElement = () => (instance && instance.proxy ? instance.proxy.$el : null);
+
+        // With two copies of Vue in the app there is no instance here, the hooks below are
+        // never called and the cards stay as they are. The page says why.
+        if (!instance && !warnedAboutVue && typeof console !== 'undefined') {
+            warnedAboutVue = true;
+            console.error('[vue3-flip-countdown] The countdown cannot run: the app renders it with another copy of Vue than the one this package imports. Make sure the app is built with a single copy of "vue".');
+        }
 
         let now = ref(Math.trunc(new Date().getTime() / 1000));
         let date = ref(null);

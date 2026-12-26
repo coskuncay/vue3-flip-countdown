@@ -35,6 +35,7 @@
 - [Nuxt and server-side rendering](#nuxt-and-server-side-rendering)
 - [Usage from a CDN](#usage-from-a-cdn)
 - [TypeScript](#typescript)
+- [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [References](#references)
 - [Requirements](#requirements)
@@ -202,7 +203,7 @@ export default defineNuxtConfig({
 })
 ```
 
-The file holds the same styles that the JavaScript adds, so it is only needed for this case.
+The file holds the same styles that the JavaScript adds, so it is only needed for this case and for a page whose Content-Security-Policy forbids inline styles, where the styles that the JavaScript adds are blocked.
 
 ## Usage from a CDN
 
@@ -234,6 +235,18 @@ declare module 'vue' {
   }
 }
 export {}
+```
+
+## Troubleshooting
+
+**The countdown shows nothing, or stays at 00.** The app has two copies of Vue, and the countdown runs on the other one. The browser console says so. `npm ls vue` (or `yarn why vue`) shows where they come from. Since 0.2.0 the package uses the `vue` of the app, so updating the package is usually enough. In a workspace with several Vue versions, point the bundler at one copy:
+
+```js
+// vite.config.js
+export default { resolve: { dedupe: ['vue'] } }
+
+// webpack.config.js
+module.exports = { resolve: { alias: { vue: require.resolve('vue') } } }
 ```
 
 ## Development

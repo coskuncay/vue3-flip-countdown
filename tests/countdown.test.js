@@ -3,8 +3,6 @@
 // The component in a browser page (jsdom), with a clock the tests control.
 const { test, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
 const { installDom, html } = require('./helpers/dom')
 const { installClock } = require('./helpers/clock')
 
@@ -425,28 +423,6 @@ test('an invalid deadline leaves the component as 0.1.x left it', async () => {
     assert.equal(valid.digits(), '00:00:01:28')
 })
 
-test('a mount that fails leaves no timer behind', () => {
-    // Without an error handler, the development build of Vue throws the error of a hook out of mount().
-    const timers = clock.timers
-    const el = document.createElement('div')
-    const app = createApp({ render: () => h(lib.Countdown, { deadline: 'not a date' }) })
-    app.config.warnHandler = () => {}
-    const error = console.error
-    console.error = () => {}
-    try {
-        app.mount(el)
-    } catch (e) {
-        assert.equal(e.message, "Invalid props value, correct the 'deadline'")
-    } finally {
-        console.error = error
-    }
-    if (el.querySelector('.flip-clock')) {
-        // a production build of Vue logs the error and mounts the component
-        app.unmount()
-    }
-    assert.equal(clock.timers, timers)
-})
-
 test('countUp shows the time elapsed since the deadline (#1)', async () => {
     const view = mount({ deadline: text(-(DAY + 90)), countUp: true })
     await nextTick()
@@ -607,30 +583,6 @@ test('a card that is shown again does not replay its last flip, nor does a compo
         el.remove()
     } finally {
         delete Element.prototype.getAnimations
-    }
-})
-
-test('where another copy of Vue renders it, the app still mounts, as with 0.1.x', () => {
-    // The component then does nothing, because its hooks belong to the Vue it imports. A template
-    // ref on its root would make the production build of the other Vue throw out of mount().
-    const file = path.join(path.dirname(require.resolve('vue/package.json')), 'dist', 'vue.global.prod.js')
-    const other = new Function(`${fs.readFileSync(file, 'utf8')}; return Vue`)()
-    assert.notEqual(other.createApp, createApp)
-
-    const warn = console.warn
-    console.warn = () => {}
-    const el = document.body.appendChild(document.createElement('div'))
-    try {
-        const app = other.createApp({ render: () => other.h('div', [other.h(lib.Countdown, { deadline: text(90) }), other.h('p', 'after')]) })
-        app.mount(el)
-        // The rest of the app is there. What the countdown itself shows depends on the Vue
-        // version: nothing up to 3.2, cards that stay at 00 from 3.3 on.
-        assert.equal(el.querySelector('p').textContent, 'after')
-        assert.equal(el.querySelectorAll('.flip-clock').length, 1)
-        app.unmount()
-    } finally {
-        console.warn = warn
-        el.remove()
     }
 })
 

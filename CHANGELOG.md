@@ -4,6 +4,14 @@
 
 An update for 0.1.x that keeps the component, its props and event, the markup, the class names, the stylesheet and the file names in `dist`. An app that uses 0.1.6 as documented needs no change. The few places where an app can notice a difference are listed under [Worth checking when you upgrade](#worth-checking-when-you-upgrade).
 
+A project that depends on `^0.1.6` stays on 0.1.x until it asks for the new version:
+
+```
+npm i vue3-flip-countdown@latest
+yarn add vue3-flip-countdown@latest
+pnpm add vue3-flip-countdown@latest
+```
+
 ### Fixed
 
 - The cards show the time left as soon as the component is mounted. They used to show `00` for the first second ([#8](https://github.com/coskuncay/vue3-flip-countdown/issues/8)).
@@ -39,7 +47,7 @@ An update for 0.1.x that keeps the component, its props and event, the markup, t
 - **A deadline worked out from the current time inside a template.** 0.1.x read `deadlineISO` and `deadlineDate` once, when the component was mounted. They are followed now, so `:deadlineDate="new Date(Date.now() + 60000)"` is a new deadline every time the parent renders, and the countdown starts over instead of reaching zero. Work the deadline out once, in `data()` or `setup()`. (`deadline` has always behaved like this.)
 - **The first second.** The cards no longer show `00` and flip to the time left after a second; they show it at once, and a prop that changes during that second shows at once too. A component that is mounted without a deadline and given one later therefore shows the built-in default (32 days) until then, where it used to show `00` for up to a second. Mount it with `v-if` once the deadline is known.
 - **Props that used to be read once.** `labels`, `showDays`, `showHours`, `showMinutes` and `showSeconds` are applied when they change after mount.
-- **Vue.** The package needs Vue 3.2 or newer, as 0.1.x did in practice, and expects the app to have `vue` installed. With a pre-release of Vue other than 3.6, npm may need `--legacy-peer-deps`.
+- **Vue.** The package needs Vue 3.2 or newer, as 0.1.x did in practice, and no longer installs `vue` itself: `vue` has to be in the dependencies of the app, which it nearly always is. With a pre-release of Vue other than 3.6, npm may need `--legacy-peer-deps`. In a workspace that holds several versions of Vue, the package now runs on the one that the package manager puts next to it, see Troubleshooting in the README.
 - **TypeScript.** The package has its own types now. A `declare module 'vue3-flip-countdown'` shim still works but hides them, so remove it; a `// @ts-expect-error` above the import has to go.
 - **ESLint.** With `eslint-plugin-import`, `import Countdown from 'vue3-flip-countdown'` is reported by `import/no-named-as-default`, because the default export is the plugin and `Countdown` is also the name of the component export. Give the default import another name, as the README does now.
 - **More than one app on a page.** `app.use()` used to register the component only in the first app. Every app gets it now.
