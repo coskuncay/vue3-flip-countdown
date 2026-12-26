@@ -51,7 +51,25 @@ test('the UMD builds expose the global of 0.1.x', () => {
         const lib = page['vue3-flip-countdown']
         assert.deepEqual(Object.keys(lib).sort(), ['Countdown', 'default', 'install'], file)
         assert.equal(lib.Countdown.name, 'vue3-flip-countdown', file)
+        assert.equal(lib.default, lib.install, file)
     }
+})
+
+test('the default export can stand in for the module, whichever of the two a tool hands out', async () => {
+    const copy = path.join(root, 'node_modules', '.vue3-flip-countdown-test', 'esm.mjs')
+    fs.mkdirSync(path.dirname(copy), { recursive: true })
+    fs.copyFileSync(dist('vue3-flip-countdown.esm.js'), copy)
+    const esm = await import(pathToFileURL(copy).href)
+    const cjs = require(dist('vue3-flip-countdown.common.js'))
+    // What Node gives for `import x from` of the CommonJS build, and what a bundler gives for the ES module.
+    for (const x of [cjs, cjs.default, esm.default]) {
+        assert.equal(typeof x.install, 'function')
+        assert.equal(x.install, x.default)
+        assert.equal(x.Countdown.name, 'vue3-flip-countdown')
+        assert.equal(x.install.length, 1)
+    }
+    assert.equal(cjs.default.Countdown, cjs.Countdown)
+    assert.equal(esm.default.Countdown, esm.Countdown)
 })
 
 test('the props of 0.1.x are still there, with the same types and defaults', () => {

@@ -17,6 +17,13 @@ function install(app) {
     app.component(Countdown.name, Countdown)
 }
 
+// The default export carries the named exports as well. What `import x from 'vue3-flip-countdown'`
+// gives depends on the tool: this function where the ES module is used, the exports object of the
+// CommonJS build where Node loads it. `x.Countdown`, `x.install` and `x.default` are there either way.
+install.install = install
+install.default = install
+install.Countdown = Countdown
+
 export default install
 
 export {

@@ -138,9 +138,21 @@ export default {
             }
         }
 
+        // The element of a card. It is found by its id, as in 0.1.x, but only among the cards
+        // of this instance, which also works while the component is not in the document.
+        const cardElement = (idx) => {
+            const children = root.value ? root.value.children : [];
+            const id = timeData.value[idx].elementId;
+            for (let i = 0; i < children.length; i++) {
+                if (children[i].id === id) {
+                    return children[i];
+                }
+            }
+        }
+
         // Restarts the flip animation of a card.
         const flip = (idx) => {
-            const el = root.value && root.value.children[idx];
+            const el = cardElement(idx);
             if (el) {
                 el.classList.remove('flip');
                 void el.offsetWidth;
@@ -164,32 +176,33 @@ export default {
             updateTime(3, seconds.value);
         }
 
-        // Jumps to the end of the flip animations that are running. Where the browser
-        // cannot do that, they simply play.
+        // Jumps to the end of the flip animations that are running. An animation that the page
+        // runs on the component is left alone. Where the browser cannot do this, the flips play.
         const skipAnimations = () => {
             const el = root.value;
             if (el && el.getAnimations) {
                 try {
-                    el.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
+                    el.getAnimations({ subtree: true }).forEach((animation) => {
+                        if (/^flip(Top|Bottom)-/.test(animation.animationName)) {
+                            animation.finish();
+                        }
+                    });
                 } catch (e) {
                     // nothing to do
                 }
             }
         }
 
-        // Deadline in seconds since the epoch. `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
-        const parseDeadline = () => {
-            if (!deadline.value) {
+        // Milliseconds since the epoch of a `deadline` string.
+        const parseDeadline = (endTime) => {
+            if (!endTime) {
                 throw new Error("Missing props 'deadline'");
             }
-            const endTime = deadline.value;
-            let epoch = Date.parse(endTime.replace(/-/g, '/'));
-            if (deadlineDate.value != null) {
-                epoch = Date.parse(deadlineDate.value)
-            }
-            if (deadlineISO.value) {
-                epoch = Date.parse(deadlineISO.value);
-            }
+            return Date.parse(endTime.replace(/-/g, '/'));
+        }
+
+        // Seconds since the epoch, which is what the countdown works with.
+        const toSeconds = (epoch) => {
             const time = Math.trunc(epoch / 1000);
             if (!time) {
                 throw new Error("Invalid props value, correct the 'deadline'");
@@ -216,13 +229,24 @@ export default {
             }
         }
 
+        // The cards move once a second, with the clock. What changes in between (a deadline,
+        // `stop`, `countUp`) is shown by the next tick, as a new `deadline` was in 0.1.x.
         watch(now, () => update());
 
-        watch(countUp, () => update());
-
-        watch([deadline, deadlineISO, deadlineDate], () => {
-            date.value = parseDeadline();
-            update();
+        // The countdown follows the deadline prop that changes. A prop that is emptied is not
+        // a new deadline, so the countdown keeps the one it has.
+        watch([deadline, deadlineISO, deadlineDate], ([endTime, iso, dateValue], [oldEndTime, oldIso, oldDateValue]) => {
+            let epoch;
+            if (iso !== oldIso && iso) {
+                epoch = Date.parse(iso);
+            } else if (dateValue !== oldDateValue && dateValue != null) {
+                epoch = Date.parse(dateValue);
+            } else if (endTime !== oldEndTime) {
+                epoch = parseDeadline(endTime);
+            } else {
+                return;
+            }
+            date.value = toSeconds(epoch);
         })
 
         watch(() => {
@@ -258,10 +282,16 @@ export default {
             if (diff.value !== 0) {
                 show.value = true;
             }
-            // The ids are set on the client only, so server-rendered markup hydrates without a mismatch.
+            // The ids are not in the first render, so that markup from the server hydrates
+            // without a mismatch. They are put on the elements right here as well, for what
+            // runs before the next render: the first flip, and the mounted hook of the parent.
             const id = uniqueId();
+            const pieces = [].filter.call(root.value.children, (el) => el.classList.contains('flip-clock__piece'));
             timeData.value.forEach((d, idx) => {
                 d.elementId = `flip-card-${units[idx]}-${id}`;
+                if (pieces[idx]) {
+                    pieces[idx].id = d.elementId;
+                }
             });
             // Move the cards to the time left right away, as 0.1.x did on its first tick a second
             // later. Server-rendered cards are on screen showing 00 and flip to it; otherwise
@@ -271,13 +301,24 @@ export default {
             if (!hydrating) {
                 skipAnimations();
             }
-        });
-
-        onBeforeMount(() => {
+            // Started here and not before the deadline is checked, so that no timer is left
+            // behind by a mount that fails. It also runs without a valid deadline: the countdown
+            // starts as soon as it is given one.
             interval.value = setInterval(() => {
                 now.value = Math.trunc(new Date().getTime() / 1000);
             }, 1000);
-            date.value = parseDeadline();
+        });
+
+        // `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
+        onBeforeMount(() => {
+            let epoch = parseDeadline(deadline.value);
+            if (deadlineDate.value != null) {
+                epoch = Date.parse(deadlineDate.value)
+            }
+            if (deadlineISO.value) {
+                epoch = Date.parse(deadlineISO.value);
+            }
+            date.value = toSeconds(epoch);
         });
 
         onUnmounted(() => {

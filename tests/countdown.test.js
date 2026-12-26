@@ -47,6 +47,12 @@ function mount(props = {}) {
     return view
 }
 
+// Changes props as an app does: on its own, not in the same task as a tick of the clock.
+async function set(view, props) {
+    Object.assign(view.state, props)
+    await nextTick()
+}
+
 // Lets a second pass and Vue render the result.
 async function seconds(count) {
     for (let i = 0; i < count; i++) {
@@ -110,14 +116,39 @@ test('shows the time left as soon as it is mounted (#8)', async () => {
 
 test('does not play a flip from the placeholder when it is mounted', async () => {
     const finished = []
-    Element.prototype.getAnimations = function () {
-        return [{ finish: () => finished.push(this) }]
+    const asked = []
+    Element.prototype.getAnimations = function (options) {
+        asked.push([this, options])
+        return ['flipTop-3d37764e', 'flipBottom-3d37764e'].map((animationName) => ({ animationName, finish: () => finished.push(animationName) }))
     }
     try {
         const view = mount({ deadline: text(DAY) })
-        assert.deepEqual(finished, [view.el.querySelector('.flip-clock')])
+        assert.deepEqual(asked, [[view.el.querySelector('.flip-clock'), { subtree: true }]])
+        assert.deepEqual(finished, ['flipTop-3d37764e', 'flipBottom-3d37764e'])
         await seconds(2)
-        assert.equal(finished.length, 1, 'later flips are played')
+        assert.equal(finished.length, 2, 'later flips are played')
+    } finally {
+        delete Element.prototype.getAnimations
+    }
+})
+
+test('leaves the animations that the page runs on the component alone', async () => {
+    const finished = []
+    const animation = (animationName, finish) => ({ animationName, finish: finish || (() => finished.push(animationName)) })
+    const endless = () => {
+        throw new Error('an endless animation cannot be finished')
+    }
+    Element.prototype.getAnimations = () => [
+        animation('fadeIn'),
+        animation('pulse', endless),
+        animation(undefined, endless),
+        animation('flipTop-3d37764e'),
+        animation('flipBottom-3d37764e'),
+    ]
+    try {
+        const view = mount({ deadline: text(DAY) })
+        assert.deepEqual(finished, ['flipTop-3d37764e', 'flipBottom-3d37764e'])
+        assert.deepEqual(view.errors, [])
     } finally {
         delete Element.prototype.getAnimations
     }
@@ -190,13 +221,15 @@ test('follows a deadline that changes after it was mounted (#4)', async () => {
         await seconds(2)
         assert.equal(view.digits(), '00:23:59:58', prop)
 
-        view.state[prop] = value(5 * DAY + 6 * 3600)
-        await nextTick()
-        assert.equal(view.digits(), '05:06:00:00', prop)
-        assert.equal(view.back(), '00:23:59:58', prop)
+        await set(view, { [prop]: value(5 * DAY + 6 * 3600) })
+        assert.equal(view.digits(), '00:23:59:58', `${prop}: the cards move with the clock, like a new deadline in 0.1.x`)
 
         await seconds(1)
         assert.equal(view.digits(), '05:05:59:59', prop)
+        assert.equal(view.back(), '00:23:00:58', `${prop}: the cards that change flip from the old time to the new one`)
+
+        await seconds(1)
+        assert.equal(view.digits(), '05:05:59:58', prop)
         assert.equal(view.events, 0, prop)
     }
 })
@@ -205,17 +238,18 @@ test('emits timeElapsed when the deadline is moved into the past, and counts aga
     const view = mount({ deadline: text(DAY) })
     await seconds(1)
 
-    view.state.deadline = text(-60)
-    await nextTick()
+    await set(view, { deadline: text(-60) })
+    assert.equal(view.events, 0)
+    await seconds(1)
     assert.equal(view.digits(), '00:00:00:00')
-    assert.equal(view.events, 1)
+    assert.equal(view.events, 1, 'at the next tick, as in 0.1.x')
 
-    view.state.deadline = text(-120)
+    await set(view, { deadline: text(-120) })
     await seconds(2)
     assert.equal(view.events, 1)
 
-    view.state.deadline = text(2)
-    await nextTick()
+    await set(view, { deadline: text(3) })
+    await seconds(1)
     assert.equal(view.digits(), '00:00:00:02')
     await seconds(2)
     assert.equal(view.digits(), '00:00:00:00')
@@ -226,18 +260,64 @@ test('deadlineISO wins over deadlineDate, which wins over deadline', async () =>
     const view = mount({ deadline: text(60), deadlineDate: at(2 * 60), deadlineISO: iso(3 * 60) })
     await nextTick()
     assert.equal(view.digits(), '00:00:03:00')
+    assert.equal(mount({ deadline: text(60), deadlineDate: at(2 * 60) }).countdown.diff, 2 * 60)
+})
 
-    view.state.deadline = text(10 * 60)
+test('after it was mounted, the countdown follows the deadline prop that changes', async () => {
+    const view = mount({ deadline: text(60), deadlineDate: at(2 * 60), deadlineISO: iso(3 * 60) })
     await nextTick()
-    assert.equal(view.digits(), '00:00:03:00')
 
-    view.state.deadlineISO = undefined
-    await nextTick()
-    assert.equal(view.digits(), '00:00:02:00')
+    await set(view, { deadline: text(10 * 60) })
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:09:59', 'a new deadline is followed whatever else is set, as in 0.1.x')
 
-    view.state.deadlineDate = undefined
-    await nextTick()
-    assert.equal(view.digits(), '00:00:10:00')
+    await set(view, { deadlineDate: at(20 * 60) })
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:19:59')
+
+    await set(view, { deadlineISO: iso(30 * 60) })
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:29:59')
+
+    await set(view, { deadline: text(40 * 60), deadlineDate: at(50 * 60) })
+    await seconds(1)
+    assert.equal(view.digits(), '00:00:49:59', 'of two that change together, the one that wins at mount')
+    assert.deepEqual(view.errors, [])
+})
+
+test('a deadline prop that is emptied is not a new deadline', async () => {
+    for (const [prop, value] of [['deadlineISO', iso], ['deadlineDate', at]]) {
+        const view = mount({ [prop]: value(2) })
+        await seconds(2)
+        assert.equal(view.events, 1, prop)
+
+        // What an app does that loads the deadline again when the countdown has ended.
+        for (const empty of [undefined, null, prop === 'deadlineISO' ? '' : undefined]) {
+            const restored = view.state[prop]
+            await set(view, { [prop]: empty })
+            await seconds(1)
+            assert.equal(view.digits(), '00:00:00:00', `${prop}: does not fall back to the default deadline`)
+            await set(view, { [prop]: restored })
+            await seconds(1)
+        }
+        assert.equal(view.events, 1, `${prop}: the same deadline does not elapse again`)
+        assert.deepEqual(view.errors, [])
+
+        await set(view, { [prop]: value(DAY) })
+        await seconds(1)
+        assert.equal(view.digits(), '00:23:59:59', prop)
+    }
+})
+
+test('a new Date object for the same moment changes nothing', async () => {
+    const view = mount({ deadlineDate: at(2) })
+    await seconds(1)
+    for (let i = 0; i < 5; i++) {
+        await set(view, { deadlineDate: new Date(view.state.deadlineDate.getTime()) })
+        await seconds(1)
+    }
+    assert.equal(view.digits(), '00:00:00:00')
+    assert.equal(view.events, 1)
 })
 
 test('reports an invalid deadline with the errors of 0.1.x', async () => {
@@ -246,18 +326,44 @@ test('reports an invalid deadline with the errors of 0.1.x', async () => {
     assert.deepEqual(view.errors, ["Invalid props value, correct the 'deadline'"])
     assert.equal(view.digits(), '00:00:00:00')
 
-    view.state.deadline = text(90)
-    await nextTick()
-    assert.equal(view.digits(), '00:00:01:30')
+    await set(view, { deadline: text(90) })
     await seconds(1)
-    assert.equal(view.digits(), '00:00:01:29')
+    assert.equal(view.digits(), '00:00:01:29', 'starts counting once the deadline is valid')
 
-    view.state.deadline = 'still not a date'
+    await set(view, { deadline: 'still not a date' })
     await seconds(1)
-    assert.equal(view.errors.length, 2)
+    assert.deepEqual(view.errors.slice(1), ["Invalid props value, correct the 'deadline'"])
     assert.equal(view.digits(), '00:00:01:28', 'keeps counting to the last valid deadline')
 
+    await set(view, { deadlineISO: 'not a date either' })
+    await seconds(1)
+    assert.equal(view.errors.length, 3)
+    assert.equal(view.digits(), '00:00:01:27')
+
     assert.deepEqual(mount({ deadline: '' }).errors, ["Missing props 'deadline'"])
+    assert.deepEqual(mount({ deadlineISO: 'nonsense' }).errors, ["Invalid props value, correct the 'deadline'"])
+})
+
+test('a mount that fails leaves no timer behind', () => {
+    // Without an error handler, the development build of Vue throws the error of a hook out of mount().
+    const timers = clock.timers
+    const el = document.createElement('div')
+    const app = createApp({ render: () => h(lib.Countdown, { deadline: 'not a date' }) })
+    app.config.warnHandler = () => {}
+    const error = console.error
+    console.error = () => {}
+    try {
+        app.mount(el)
+    } catch (e) {
+        assert.equal(e.message, "Invalid props value, correct the 'deadline'")
+    } finally {
+        console.error = error
+    }
+    if (el.querySelector('.flip-clock')) {
+        // a production build of Vue logs the error and mounts the component
+        app.unmount()
+    }
+    assert.equal(clock.timers, timers)
 })
 
 test('countUp shows the time elapsed since the deadline (#1)', async () => {
@@ -329,8 +435,9 @@ test('the days card switches to its wide classes for four digits', async () => {
     assert.equal(view.digits(), '1500:00:00:00')
     assert.deepEqual(classes(view), [wide, narrow, narrow, narrow])
 
-    view.state.deadline = text(999 * DAY)
-    await nextTick()
+    await set(view, { deadline: text(999 * DAY) })
+    await seconds(1)
+    assert.equal(view.digits(), '998:23:59:59')
     assert.deepEqual(classes(view), [narrow, narrow, narrow, narrow])
 })
 
@@ -380,6 +487,58 @@ test('gives the four cards of an instance ids that end in the same UUID', async 
     assert.match(first, uuid)
     assert.deepEqual(ids(views[0]), ['days', 'hours', 'minutes', 'seconds'].map((unit) => `flip-card-${unit}-${first}`))
     assert.notEqual(first, second)
+})
+
+test('the ids are on the cards when the mounted hook of the parent runs, as in 0.1.x', () => {
+    const el = document.body.appendChild(document.createElement('div'))
+    let seen
+    const app = createApp({
+        mounted() {
+            seen = [...this.$el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.id.replace(/-[0-9a-f-]{36}$/, ''))
+        },
+        render: () => h('div', [h(lib.Countdown, { showHours: false })]),
+    })
+    app.mount(el)
+    assert.deepEqual(seen, ['flip-card-days', 'flip-card-hours', 'flip-card-minutes', 'flip-card-seconds'])
+    app.unmount()
+    el.remove()
+})
+
+test('flips the card whose number changed, wherever it stands', async () => {
+    // Restarting a flip takes the class off and puts it back, which only a mutation observer sees.
+    const restarted = (view) => {
+        const records = []
+        const observer = new window.MutationObserver((list) => records.push(...list))
+        observer.observe(view.el, { attributes: true, attributeFilter: ['class'], subtree: true })
+        return () => {
+            records.push(...observer.takeRecords())
+            observer.disconnect()
+            return [...new Set(records.map((record) => record.target.id.replace(/^flip-card-|-[0-9a-f-]{36}$/g, '')))].sort()
+        }
+    }
+
+    const view = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 1) })
+    await nextTick()
+    let cards = restarted(view)
+    await seconds(1)
+    assert.deepEqual(cards(), ['seconds'])
+    cards = restarted(view)
+    await seconds(1)
+    assert.deepEqual(cards(), ['minutes', 'seconds'])
+
+    const hidden = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 1), showDays: false, showMinutes: false })
+    await nextTick()
+    cards = restarted(hidden)
+    await seconds(2)
+    assert.deepEqual(cards(), ['minutes', 'seconds'], 'a hidden card is flipped all the same, as in 0.1.x')
+
+    // An element that the page put between the cards.
+    const root = view.el.querySelector('.flip-clock')
+    root.insertBefore(document.createElement('i'), root.children[1])
+    root.insertBefore(document.createElement('i'), root.firstChild)
+    cards = restarted(view)
+    await seconds(1)
+    assert.deepEqual(cards(), ['seconds'])
 })
 
 test('stops its timer when it is unmounted', async () => {

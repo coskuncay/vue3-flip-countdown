@@ -8,6 +8,34 @@ export interface CountdownLabels {
     seconds?: string
 }
 
+/** One of the four cards, as kept by the component. */
+export interface CountdownCard {
+    current: number
+    previous: number
+    label: string | undefined
+    elementId: string | undefined
+    show: boolean
+}
+
+/**
+ * What a template ref to the component could read in 0.1.x. These are internals, not a
+ * documented interface; they are declared so that code which reads them still compiles.
+ */
+export interface CountdownState {
+    /** The current time, in seconds since the epoch. */
+    now: number
+    /** The deadline, in seconds since the epoch. */
+    date: number | null
+    /** The timer that moves the countdown once a second. */
+    interval: any
+    /** The number of seconds shown. */
+    diff: number
+    show: boolean
+    timeData: CountdownCard[]
+    twoDigits(value: number | string | null | undefined): string
+    emit(event: 'timeElapsed'): void
+}
+
 /** The flip countdown component, for local registration. */
 export declare const Countdown: DefineComponent<
     {
@@ -39,7 +67,7 @@ export declare const Countdown: DefineComponent<
         secondFlipBackgroundColor: { type: PropType<string>; default: string }
         labelColor: { type: PropType<string>; default: string }
     },
-    {},
+    CountdownState,
     {},
     {},
     {},
@@ -51,7 +79,18 @@ export declare const Countdown: DefineComponent<
     }
 >
 
+/**
+ * The plugin: `app.use()` it to register the component globally as `<vue3-flip-countdown>`.
+ * It carries the named exports too, so the default import can be used like the module itself.
+ */
+export interface CountdownPlugin {
+    (app: App): void
+    install: CountdownPlugin
+    default: CountdownPlugin
+    Countdown: typeof Countdown
+}
+
 /** Registers the component globally as `<vue3-flip-countdown>`. */
-export declare function install(app: App): void
+export declare const install: CountdownPlugin
 
 export default install
