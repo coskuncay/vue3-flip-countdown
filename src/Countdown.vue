@@ -47,8 +47,11 @@ const defaultDeadline = () => {
     return formatDeadline(d);
 };
 
-let instances = 0;
-const uniqueId = () => `${Math.random().toString(36).slice(2, 10)}-${++instances}`;
+// A random id in the format of a version 4 UUID, which is what the card ids of 0.1.x ended in.
+const uniqueId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const random = Math.floor(Math.random() * 16);
+    return (c === 'x' ? random : (random % 4) + 8).toString(16);
+});
 
 export default {
     name: 'vue3-flip-countdown',
@@ -535,7 +538,7 @@ export default {
     position: absolute;
     top: 0;
     height: 100%;
-    left: 0%;
+    left: 0;
     pointer-events: none;
 }
 

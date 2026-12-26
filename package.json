@@ -38,7 +38,7 @@
     "prepublishOnly": "npm test"
   },
   "peerDependencies": {
-    "vue": "^3.2.0"
+    "vue": "^3.2.0 || ^3.6.0-0"
   },
   "devDependencies": {
     "@vue/compiler-sfc": "3.2.47",
