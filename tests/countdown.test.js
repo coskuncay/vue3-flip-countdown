@@ -391,14 +391,20 @@ test('countUp can be switched on when a countdown ends', async () => {
     await seconds(2)
     assert.equal(view.events, 1)
 
-    view.state.countUp = true
+    await set(view, { countUp: true })
+    assert.equal(view.digits(), '00:00:00:00')
     await seconds(3)
     assert.equal(view.digits(), '00:00:00:03')
 
-    view.state.countUp = false
+    await set(view, { countUp: false })
+    assert.equal(view.digits(), '00:00:00:03')
     await seconds(1)
     assert.equal(view.digits(), '00:00:00:00')
     assert.equal(view.events, 1)
+
+    await set(view, { deadline: text(2) })
+    await seconds(2)
+    assert.equal(view.events, 2, 'a countdown again, it emits when it ends')
 })
 
 test('labels and the show props can change after it was mounted', async () => {
