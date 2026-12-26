@@ -27,6 +27,7 @@ import {
     onBeforeMount,
     onMounted,
     onUnmounted,
+    onUpdated,
     toRefs,
     ref,
     watch
@@ -302,22 +303,24 @@ export default {
             });
         })
 
-        watch([showDays, showHours, showMinutes, showSeconds], (visible) => {
-            visible.forEach((value, idx) => {
-                timeData.value[idx].show = value;
-            });
-        })
-
         // An element that comes back on screen starts its animations over, so a card that is
         // shown again would replay its last flip. The same goes for the whole component when
         // <KeepAlive> brings it back.
+        const shownAgain = [];
+
         watch([showDays, showHours, showMinutes, showSeconds], (visible, hidden) => {
             visible.forEach((value, idx) => {
+                timeData.value[idx].show = value;
                 if (value && !hidden[idx]) {
-                    skipAnimations(cardElement(idx));
+                    shownAgain.push(idx);
                 }
             });
-        }, { flush: 'post' })
+        })
+
+        // By now the render has put the cards back on screen.
+        onUpdated(() => {
+            shownAgain.splice(0).forEach((idx) => skipAnimations(cardElement(idx)));
+        });
 
         onActivated(() => {
             skipAnimations(rootElement());
