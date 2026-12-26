@@ -623,8 +623,10 @@ test('where another copy of Vue renders it, the app still mounts, as with 0.1.x'
     try {
         const app = other.createApp({ render: () => other.h('div', [other.h(lib.Countdown, { deadline: text(90) }), other.h('p', 'after')]) })
         app.mount(el)
+        // The rest of the app is there. What the countdown itself shows depends on the Vue
+        // version: nothing up to 3.2, cards that stay at 00 from 3.3 on.
         assert.equal(el.querySelector('p').textContent, 'after')
-        assert.equal(el.querySelectorAll('.flip-clock__piece').length, 4)
+        assert.equal(el.querySelectorAll('.flip-clock').length, 1)
         app.unmount()
     } finally {
         console.warn = warn
