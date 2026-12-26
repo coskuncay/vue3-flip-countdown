@@ -1,5 +1,5 @@
 <template>
-<div class="flip-clock" ref="root" :style="cssVars">
+<div class="flip-clock" :style="cssVars">
     <template v-for="(data, idx) in timeData" :key="idx">
         <span class="flip-clock__piece" :id="data.elementId" v-show="data.show">
             <div v-if="flipAnimation">
@@ -23,6 +23,7 @@
 import {
     computed,
     getCurrentInstance,
+    onActivated,
     onBeforeMount,
     onMounted,
     onUnmounted,
@@ -76,7 +77,11 @@ export default {
         const instance = getCurrentInstance();
         const serverEl = instance && instance.vnode && instance.vnode.el;
 
-        const root = ref(null);
+        // The root element. It is read from the instance rather than through a template ref:
+        // a ref would stop the whole app from mounting where the component is rendered by
+        // another copy of Vue than the one this file imports.
+        const rootElement = () => (instance && instance.proxy ? instance.proxy.$el : null);
+
         let now = ref(Math.trunc(new Date().getTime() / 1000));
         let date = ref(null);
         let interval = ref(null);
@@ -141,7 +146,8 @@ export default {
         // The element of a card. It is found by its id, as in 0.1.x, but only among the cards
         // of this instance, which also works while the component is not in the document.
         const cardElement = (idx) => {
-            const children = root.value ? root.value.children : [];
+            const el = rootElement();
+            const children = el ? el.children : [];
             const id = timeData.value[idx].elementId;
             for (let i = 0; i < children.length; i++) {
                 if (children[i].id === id) {
@@ -176,10 +182,10 @@ export default {
             updateTime(3, seconds.value);
         }
 
-        // Jumps to the end of the flip animations that are running. An animation that the page
-        // runs on the component is left alone. Where the browser cannot do this, the flips play.
-        const skipAnimations = () => {
-            const el = root.value;
+        // Jumps to the end of the flip animations that are running on an element and below it.
+        // An animation that the page runs on the component is left alone. Where the browser
+        // cannot do this, the flips play.
+        const skipAnimations = (el) => {
             if (el && el.getAnimations) {
                 try {
                     el.getAnimations({ subtree: true }).forEach((animation) => {
@@ -231,7 +237,7 @@ export default {
             now.value = Math.trunc(new Date().getTime() / 1000);
             update(false);
             if (!hydrated) {
-                skipAnimations();
+                skipAnimations(rootElement());
             }
         }
 
@@ -302,6 +308,21 @@ export default {
             });
         })
 
+        // An element that comes back on screen starts its animations over, so a card that is
+        // shown again would replay its last flip. The same goes for the whole component when
+        // <KeepAlive> brings it back.
+        watch([showDays, showHours, showMinutes, showSeconds], (visible, hidden) => {
+            visible.forEach((value, idx) => {
+                if (value && !hidden[idx]) {
+                    skipAnimations(cardElement(idx));
+                }
+            });
+        }, { flush: 'post' })
+
+        onActivated(() => {
+            skipAnimations(rootElement());
+        });
+
         let seconds = computed(() => {
             return Math.trunc(diff.value) % 60;
         });
@@ -322,12 +343,12 @@ export default {
             }
             mounted = true;
             // Hydration takes over the element of the server; any other mount creates its own.
-            hydrated = !!serverEl && serverEl === root.value;
+            hydrated = !!serverEl && serverEl === rootElement();
             // The ids are not in the first render, so that markup from the server hydrates
             // without a mismatch. They are put on the elements right here as well, for what
             // runs before the next render: the first flip, and the mounted hook of the parent.
             const id = uniqueId();
-            const pieces = [].filter.call(root.value.children, (el) => el.classList.contains('flip-clock__piece'));
+            const pieces = [].filter.call(rootElement().children, (el) => el.classList.contains('flip-clock__piece'));
             timeData.value.forEach((d, idx) => {
                 d.elementId = `flip-card-${units[idx]}-${id}`;
                 if (pieces[idx]) {
@@ -370,7 +391,6 @@ export default {
             timeData,
             twoDigits,
             emit,
-            root,
             cssVars,
             cardClass,
         }

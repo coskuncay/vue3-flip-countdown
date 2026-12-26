@@ -3,13 +3,15 @@
 // The component in a browser page (jsdom), with a clock the tests control.
 const { test, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 const { installDom, html } = require('./helpers/dom')
 const { installClock } = require('./helpers/clock')
 
 installDom()
 const clock = installClock('2030-06-15T10:00:00.250')
 
-const { createApp, h, nextTick, reactive, resolveComponent } = require('vue')
+const { createApp, h, KeepAlive, nextTick, reactive, resolveComponent } = require('vue')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 
 const DAY = 24 * 60 * 60
@@ -572,6 +574,61 @@ test('a vnode that is mounted a second time is not taken for server-rendered mar
         el.remove()
     } finally {
         delete Element.prototype.getAnimations
+    }
+})
+
+test('a card that is shown again does not replay its last flip, nor does a component that <KeepAlive> brings back', async () => {
+    const asked = []
+    Element.prototype.getAnimations = function () {
+        asked.push(this.id.replace(/-[0-9a-f-]{36}$/, '') || this.className)
+        return []
+    }
+    try {
+        const view = mount({ deadline: text(DAY) })
+        await seconds(1)
+        asked.length = 0
+        await set(view, { showDays: false, showSeconds: false })
+        assert.deepEqual(asked, [])
+        await set(view, { showDays: true })
+        assert.deepEqual(asked, ['flip-card-days'])
+
+        const el = document.body.appendChild(document.createElement('div'))
+        const state = reactive({ on: true })
+        const app = createApp({ render: () => h(KeepAlive, null, { default: () => (state.on ? h(lib.Countdown, { deadline: text(DAY) }) : null) }) })
+        app.mount(el)
+        await nextTick()
+        state.on = false
+        await nextTick()
+        asked.length = 0
+        state.on = true
+        await nextTick()
+        assert.deepEqual(asked, ['flip-clock'])
+        app.unmount()
+        el.remove()
+    } finally {
+        delete Element.prototype.getAnimations
+    }
+})
+
+test('where another copy of Vue renders it, the app still mounts, as with 0.1.x', () => {
+    // The component then does nothing, because its hooks belong to the Vue it imports. A template
+    // ref on its root would make the production build of the other Vue throw out of mount().
+    const file = path.join(path.dirname(require.resolve('vue/package.json')), 'dist', 'vue.global.prod.js')
+    const other = new Function(`${fs.readFileSync(file, 'utf8')}; return Vue`)()
+    assert.notEqual(other.createApp, createApp)
+
+    const warn = console.warn
+    console.warn = () => {}
+    const el = document.body.appendChild(document.createElement('div'))
+    try {
+        const app = other.createApp({ render: () => other.h('div', [other.h(lib.Countdown, { deadline: text(90) }), other.h('p', 'after')]) })
+        app.mount(el)
+        assert.equal(el.querySelector('p').textContent, 'after')
+        assert.equal(el.querySelectorAll('.flip-clock__piece').length, 4)
+        app.unmount()
+    } finally {
+        console.warn = warn
+        el.remove()
     }
 })
 
