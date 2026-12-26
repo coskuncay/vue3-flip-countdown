@@ -29,14 +29,14 @@ An update for 0.1.x that keeps the component, its props and event, the markup, t
 
 ### Unchanged on purpose
 
-- `timeElapsed` is not emitted when the deadline has already passed at the moment the component is mounted ([#10](https://github.com/coskuncay/vue3-flip-countdown/issues/10)). The README shows how to handle that case.
+- `timeElapsed` is emitted exactly when it was before: when a tick of the clock finds no time left and the tick before it found some. So it is not emitted when the deadline has already passed at the moment the component is mounted ([#10](https://github.com/coskuncay/vue3-flip-countdown/issues/10)), and nothing that happens during the first second can emit it. The README shows how to handle a deadline that has passed.
 - `stop` shows zeros and emits `timeElapsed`, as before.
-- A new deadline, `stop` and `countUp` take effect at the next tick of the clock, as a new `deadline` did before.
+- From the first tick on, a new deadline, `stop` and `countUp` take effect at the next tick of the clock, as a new `deadline` did before.
 
 ### Worth checking when you upgrade
 
 - **A deadline worked out from the current time inside a template.** 0.1.x read `deadlineISO` and `deadlineDate` once, when the component was mounted. They are followed now, so `:deadlineDate="new Date(Date.now() + 60000)"` is a new deadline every time the parent renders, and the countdown starts over instead of reaching zero. Work the deadline out once, in `data()` or `setup()`. (`deadline` has always behaved like this.)
-- **The first second.** The cards no longer show `00` and flip to the time left after a second; they show it at once. A countdown that is mounted less than a second before its deadline now emits `timeElapsed` when it reaches zero. 0.1.x never showed the remaining second and emitted nothing.
+- **The first second.** The cards no longer show `00` and flip to the time left after a second; they show it at once, and a prop that changes during that second shows at once too. A component that is mounted without a deadline and given one later therefore shows the built-in default (32 days) until then, where it used to show `00` for up to a second. Mount it with `v-if` once the deadline is known.
 - **Props that used to be read once.** `labels`, `showDays`, `showHours`, `showMinutes` and `showSeconds` are applied when they change after mount.
 - **Vue.** The package needs Vue 3.2 or newer, as 0.1.x did in practice, and expects the app to have `vue` installed. With a pre-release of Vue other than 3.6, npm may need `--legacy-peer-deps`.
 - **TypeScript.** The package has its own types now. A `declare module 'vue3-flip-countdown'` shim still works and can be removed; a `// @ts-expect-error` above the import has to go.

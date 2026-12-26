@@ -72,9 +72,9 @@ export default {
             deadlineISO
         } = toRefs(props);
 
-        // True when this instance takes over markup that was rendered on the server.
+        // The element this instance is about to take over, if the server rendered its markup.
         const instance = getCurrentInstance();
-        const hydrating = !!(instance && instance.vnode && instance.vnode.el);
+        const serverEl = instance && instance.vnode && instance.vnode.el;
 
         const root = ref(null);
         let now = ref(Math.trunc(new Date().getTime() / 1000));
@@ -193,45 +193,70 @@ export default {
             }
         }
 
-        // Milliseconds since the epoch of a `deadline` string.
-        const parseDeadline = (endTime) => {
-            if (!endTime) {
-                throw new Error("Missing props 'deadline'");
-            }
-            return Date.parse(endTime.replace(/-/g, '/'));
-        }
+        // Time left at the last tick. `timeElapsed` is decided from one tick to the next and
+        // starts from zero, as in 0.1.x: it takes a tick that saw time left, then one that sees none.
+        let counted = 0;
+        // Set by the timer: the next run of the `now` watcher is a tick.
+        let tick = false;
+        // The first tick is over. From then on, the cards only move with the clock.
+        let ticked = false;
+        let mounted = false;
+        let hydrated = false;
 
-        // Seconds since the epoch, which is what the countdown works with.
-        const toSeconds = (epoch) => {
-            const time = Math.trunc(epoch / 1000);
-            if (!time) {
-                throw new Error("Invalid props value, correct the 'deadline'");
-            }
-            return time;
-        }
-
-        // Works out the time to show and moves the cards to it. `timeElapsed` is emitted when
-        // a countdown drops to zero: the deadline is reached, or `stop` is set while time is left.
-        // Switching between counting down and counting up never emits it.
-        let countingUp = countUp.value;
-        const update = () => {
+        // Works out the time to show and moves the cards to it. At a tick it also emits
+        // `timeElapsed` when a countdown drops to zero: the deadline is reached, or `stop` is
+        // set while time is left. Counting up never emits it, nor does switching to or from it.
+        const update = (isTick) => {
             if (!date.value) {
                 return;
             }
             const left = date.value - now.value;
             const value = stop.value ? 0 : Math.max(countUp.value ? -left : left, 0);
-            const elapsed = !countUp.value && !countingUp && value === 0 && diff.value !== 0;
-            countingUp = countUp.value;
             diff.value = value;
             updateAllCards();
-            if (elapsed) {
-                emit('timeElapsed');
+            if (isTick) {
+                const remaining = countUp.value ? 0 : value;
+                const elapsed = !countUp.value && remaining === 0 && counted !== 0;
+                counted = remaining;
+                if (elapsed) {
+                    emit('timeElapsed');
+                }
             }
         }
 
-        // The cards move once a second, with the clock. What changes in between (a deadline,
-        // `stop`, `countUp`) is shown by the next tick, as a new `deadline` was in 0.1.x.
-        watch(now, () => update());
+        // Brings the cards up to date right away, without a flip: when the component is mounted
+        // and for what changes before the first tick. 0.1.x showed 00 during that second.
+        // Server-rendered cards are on screen showing 00, so those do flip.
+        const showNow = () => {
+            now.value = Math.trunc(new Date().getTime() / 1000);
+            update(false);
+            if (!hydrated) {
+                skipAnimations();
+            }
+        }
+
+        const startTimer = () => {
+            interval.value = setInterval(() => {
+                tick = true;
+                now.value = Math.trunc(new Date().getTime() / 1000);
+            }, 1000);
+        }
+
+        // After the first tick the cards move once a second, with the clock. What changes in
+        // between (a deadline, `stop`, `countUp`) is shown by the next tick, as a new `deadline`
+        // was in 0.1.x.
+        watch(now, () => {
+            const isTick = tick;
+            tick = false;
+            ticked = ticked || isTick;
+            update(isTick);
+        });
+
+        watch([stop, countUp], () => {
+            if (mounted && !ticked) {
+                showNow();
+            }
+        })
 
         // The countdown follows the deadline prop that changes. A prop that is emptied is not
         // a new deadline, so the countdown keeps the one it has.
@@ -242,11 +267,24 @@ export default {
             } else if (dateValue !== oldDateValue && dateValue != null) {
                 epoch = Date.parse(dateValue);
             } else if (endTime !== oldEndTime) {
-                epoch = parseDeadline(endTime);
+                epoch = Date.parse(endTime.replace(/-/g, '/'));
             } else {
                 return;
             }
-            date.value = toSeconds(epoch);
+            const time = Math.trunc(epoch / 1000);
+            if (!time) {
+                throw new Error("Invalid props value, correct the 'deadline'");
+            }
+            date.value = time;
+            if (mounted) {
+                // A countdown that was mounted with an invalid deadline has no timer yet.
+                if (!interval.value) {
+                    startTimer();
+                }
+                if (!ticked) {
+                    showNow();
+                }
+            }
         })
 
         watch(() => {
@@ -282,6 +320,9 @@ export default {
             if (diff.value !== 0) {
                 show.value = true;
             }
+            mounted = true;
+            // Hydration takes over the element of the server; any other mount creates its own.
+            hydrated = !!serverEl && serverEl === root.value;
             // The ids are not in the first render, so that markup from the server hydrates
             // without a mismatch. They are put on the elements right here as well, for what
             // runs before the next render: the first flip, and the mounted hook of the parent.
@@ -293,32 +334,27 @@ export default {
                     pieces[idx].id = d.elementId;
                 }
             });
-            // Move the cards to the time left right away, as 0.1.x did on its first tick a second
-            // later. Server-rendered cards are on screen showing 00 and flip to it; otherwise
-            // the 00 was never painted, so there is nothing to flip from.
-            now.value = Math.trunc(new Date().getTime() / 1000);
-            update();
-            if (!hydrating) {
-                skipAnimations();
-            }
-            // Started here and not before the deadline is checked, so that no timer is left
-            // behind by a mount that fails. It also runs without a valid deadline: the countdown
-            // starts as soon as it is given one.
-            interval.value = setInterval(() => {
-                now.value = Math.trunc(new Date().getTime() / 1000);
-            }, 1000);
+            showNow();
         });
 
         // `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
         onBeforeMount(() => {
-            let epoch = parseDeadline(deadline.value);
+            if (!deadline.value) {
+                throw new Error("Missing props 'deadline'");
+            }
+            const endTime = deadline.value;
+            let epoch = Date.parse(endTime.replace(/-/g, '/'));
             if (deadlineDate.value != null) {
                 epoch = Date.parse(deadlineDate.value)
             }
             if (deadlineISO.value) {
                 epoch = Date.parse(deadlineISO.value);
             }
-            date.value = toSeconds(epoch);
+            date.value = Math.trunc(epoch / 1000);
+            if (!date.value) {
+                throw new Error("Invalid props value, correct the 'deadline'");
+            }
+            startTimer();
         });
 
         onUnmounted(() => {

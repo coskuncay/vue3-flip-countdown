@@ -186,11 +186,10 @@ test('does not emit timeElapsed for a deadline that had already passed when it w
 
 test('stop shows zeros from the next tick on and emits timeElapsed, like 0.1.x', async () => {
     const view = mount({ deadline: text(DAY) })
-    await nextTick()
+    await seconds(1)
 
-    view.state.stop = true
-    await nextTick()
-    assert.equal(view.digits(), '01:00:00:00')
+    await set(view, { stop: true })
+    assert.equal(view.digits(), '00:23:59:59')
 
     await seconds(1)
     assert.equal(view.digits(), '00:00:00:00')
@@ -199,13 +198,75 @@ test('stop shows zeros from the next tick on and emits timeElapsed, like 0.1.x',
     await seconds(3)
     assert.equal(view.events, 1)
 
-    view.state.stop = false
-    await nextTick()
+    await set(view, { stop: false })
     assert.equal(view.digits(), '00:00:00:00')
 
     await seconds(1)
-    assert.equal(view.digits(), '00:23:59:55')
+    assert.equal(view.digits(), '00:23:59:54')
     assert.equal(view.events, 1)
+})
+
+test('what happens before the first tick does not emit timeElapsed, as in 0.1.x', async () => {
+    // 0.1.x showed 00 until the first tick and compared one tick with the next, so nothing
+    // could end before a tick had seen time left.
+    const stopped = mount({ deadline: text(DAY) })
+    await set(stopped, { stop: true })
+    assert.equal(stopped.digits(), '00:00:00:00', 'until the first tick, a change shows at once')
+
+    const expired = mount()
+    await set(expired, { deadlineISO: iso(-60) })
+    assert.equal(expired.digits(), '00:00:00:00')
+
+    const short = mount({ deadline: text(1) })
+    await nextTick()
+    assert.equal(short.digits(), '00:00:00:01')
+
+    await seconds(5)
+    for (const view of [stopped, expired, short]) {
+        assert.equal(view.digits(), '00:00:00:00')
+        assert.equal(view.events, 0)
+    }
+
+    await set(stopped, { stop: false })
+    await seconds(1)
+    assert.equal(stopped.digits(), '00:23:59:54')
+    await set(expired, { deadlineISO: iso(2) })
+    await seconds(2)
+    assert.deepEqual([stopped.events, expired.events], [0, 1], 'a countdown that runs after that emits when it ends')
+})
+
+test('until the first tick, the cards show a change at once and without a flip', async () => {
+    const finished = []
+    Element.prototype.getAnimations = () => [{ animationName: 'flipTop-3d37764e', finish: () => finished.push(1) }]
+    try {
+        // A deadline that the parent sets in its mounted hook: the default never gets on screen.
+        const el = document.body.appendChild(document.createElement('div'))
+        const app = createApp({
+            data: () => ({ deadline: undefined, stop: true }),
+            mounted() {
+                this.deadline = text(90)
+                this.stop = false
+            },
+            render() {
+                return h(lib.Countdown, { deadline: this.deadline, stop: this.stop })
+            },
+        })
+        app.mount(el)
+        const digits = () => [...el.querySelectorAll('.flip-card__top')].map((b) => b.textContent).join(':')
+        await nextTick()
+        assert.equal(digits(), '00:00:01:30')
+        const skipped = finished.length
+        assert.ok(skipped > 1, 'when it was mounted, and for the changes')
+
+        clock.tick(1000)
+        await nextTick()
+        assert.equal(digits(), '00:00:01:29')
+        assert.equal(finished.length, skipped, 'flips are played from the first tick on')
+        app.unmount()
+        el.remove()
+    } finally {
+        delete Element.prototype.getAnimations
+    }
 })
 
 test('a countdown that is stopped from the start emits nothing', async () => {
@@ -344,6 +405,24 @@ test('reports an invalid deadline with the errors of 0.1.x', async () => {
     assert.deepEqual(mount({ deadlineISO: 'nonsense' }).errors, ["Invalid props value, correct the 'deadline'"])
 })
 
+test('an invalid deadline leaves the component as 0.1.x left it', async () => {
+    const timers = clock.timers
+    const view = mount({ deadline: 'not a date' })
+    assert.equal(clock.timers, timers, 'no timer runs')
+    assert.equal(view.countdown.interval, null)
+    assert.ok(Number.isNaN(view.countdown.date))
+
+    // the errors of a deadline that becomes invalid later
+    const valid = mount({ deadline: text(90) })
+    await seconds(1)
+    await set(valid, { deadline: '' })
+    await set(valid, { deadline: null })
+    assert.equal(valid.errors[0], "Invalid props value, correct the 'deadline'")
+    assert.match(valid.errors[1], /replace/)
+    await seconds(1)
+    assert.equal(valid.digits(), '00:00:01:28')
+})
+
 test('a mount that fails leaves no timer behind', () => {
     // Without an error handler, the development build of Vue throws the error of a hook out of mount().
     const timers = clock.timers
@@ -467,6 +546,33 @@ test('passes the colors and sizes to the stylesheet', async () => {
     view.state.secondFlipColor = 'orange'
     await nextTick()
     assert.equal(value('--74563187'), 'orange')
+})
+
+test('a vnode that is mounted a second time is not taken for server-rendered markup', async () => {
+    let skipped = 0
+    Element.prototype.getAnimations = () => {
+        skipped++
+        return []
+    }
+    try {
+        const el = document.body.appendChild(document.createElement('div'))
+        const state = reactive({ on: true })
+        const vnode = h(lib.Countdown, { deadline: text(90) })
+        const app = createApp({ render: () => (state.on ? vnode : null) })
+        app.config.warnHandler = () => {}
+        app.mount(el)
+        assert.equal(skipped, 1)
+        state.on = false
+        await nextTick()
+        state.on = true
+        await nextTick()
+        assert.equal(el.querySelectorAll('.flip-clock__piece').length, 4)
+        assert.equal(skipped, 2, 'no flip from 00 is played')
+        app.unmount()
+        el.remove()
+    } finally {
+        delete Element.prototype.getAnimations
+    }
 })
 
 test('mounts all the same where the animations cannot be skipped', async () => {

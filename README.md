@@ -96,7 +96,7 @@ export default {
 
 The event has no arguments. If the deadline is moved to a later time afterwards, the countdown runs again and emits `timeElapsed` again when it ends.
 
-`timeElapsed` is not emitted when the deadline has already passed at the moment the component is mounted. If you need to know that, compare the deadline with the current time yourself:
+`timeElapsed` is not emitted when the deadline has already passed at the moment the component is mounted, or passes within the second after that. If you need to know that, compare the deadline with the current time yourself:
 
 ```vue
 <template>
@@ -147,7 +147,7 @@ export default {
 
 Use one of `deadlineISO`, `deadlineDate` or `deadline`. If more than one is given, `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
 
-The props can change while the component is on the page. The cards move once a second, so a new deadline, `stop` and `countUp` show at the next tick: the cards flip from the old time to the new one. Setting a deadline prop to an empty value changes nothing, the countdown keeps the deadline it has.
+The props can change while the component is on the page. The cards move once a second, so a new deadline, `stop` and `countUp` show at the next tick: the cards flip from the old time to the new one. (During the first second after the component is mounted they show at once.) Setting a deadline prop to an empty value changes nothing, the countdown keeps the deadline it has.
 
 Because the deadline is followed, pass a value that stays the same from one render to the next. A deadline worked out from the current time inside the template is a new deadline every time the parent renders, and the countdown starts over:
 
