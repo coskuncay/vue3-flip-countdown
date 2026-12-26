@@ -2,16 +2,18 @@
 
 ## 0.2.0
 
-A drop-in update for 0.1.x. The component, its props and event, the markup, the class names, the stylesheet and the file names in `dist` are the same; nothing has to change in an app that uses 0.1.6.
+An update for 0.1.x that keeps the component, its props and event, the markup, the class names, the stylesheet and the file names in `dist`. An app that uses 0.1.6 as documented needs no change. The few places where an app can notice a difference are listed under [Worth checking when you upgrade](#worth-checking-when-you-upgrade).
 
 ### Fixed
 
 - The cards show the time left as soon as the component is mounted. They used to show `00` for the first second ([#8](https://github.com/coskuncay/vue3-flip-countdown/issues/8)).
-- The countdown follows `deadline`, `deadlineISO` and `deadlineDate` when they change, and the cards flip to the new time ([#4](https://github.com/coskuncay/vue3-flip-countdown/issues/4)). `labels` and the `show…` props can change as well.
+- The countdown follows `deadlineISO` and `deadlineDate` when they change, as it already did for `deadline`: at the next tick the cards flip from the old time to the new one ([#4](https://github.com/coskuncay/vue3-flip-countdown/issues/4)). `labels` and the `show…` props can change as well.
 - The package can be imported and rendered on the server. `document is not defined` in Nuxt is gone ([#6](https://github.com/coskuncay/vue3-flip-countdown/issues/6)).
 - `vue` is a peer dependency now, so the component always runs on the Vue of the app. Some installs gave the package a second copy of Vue, and the component rendered nothing ([#5](https://github.com/coskuncay/vue3-flip-countdown/issues/5)).
 - `app.use()` registers the component in every app instead of only in the first one, which matters for server-side rendering and tests.
 - No error any more when a value changes while the component is not in the document, e.g. inside `<KeepAlive>`.
+- A countdown that is mounted with an invalid deadline starts as soon as it is given a valid one, and an invalid new deadline no longer turns the cards into `NaN`: the countdown keeps the last valid deadline. The errors are the same as before.
+- The seconds card no longer plays a flip from `00` to `00` one second after a countdown that has already ended is mounted.
 
 ### Added
 
@@ -29,3 +31,15 @@ A drop-in update for 0.1.x. The component, its props and event, the markup, the 
 
 - `timeElapsed` is not emitted when the deadline has already passed at the moment the component is mounted ([#10](https://github.com/coskuncay/vue3-flip-countdown/issues/10)). The README shows how to handle that case.
 - `stop` shows zeros and emits `timeElapsed`, as before.
+- A new deadline, `stop` and `countUp` take effect at the next tick of the clock, as a new `deadline` did before.
+
+### Worth checking when you upgrade
+
+- **A deadline worked out from the current time inside a template.** 0.1.x read `deadlineISO` and `deadlineDate` once, when the component was mounted. They are followed now, so `:deadlineDate="new Date(Date.now() + 60000)"` is a new deadline every time the parent renders, and the countdown starts over instead of reaching zero. Work the deadline out once, in `data()` or `setup()`. (`deadline` has always behaved like this.)
+- **The first second.** The cards no longer show `00` and flip to the time left after a second; they show it at once. A countdown that is mounted less than a second before its deadline now emits `timeElapsed` when it reaches zero. 0.1.x never showed the remaining second and emitted nothing.
+- **Props that used to be read once.** `labels`, `showDays`, `showHours`, `showMinutes` and `showSeconds` are applied when they change after mount.
+- **Vue.** The package needs Vue 3.2 or newer, as 0.1.x did in practice, and expects the app to have `vue` installed. With a pre-release of Vue other than 3.6, npm may need `--legacy-peer-deps`.
+- **TypeScript.** The package has its own types now. A `declare module 'vue3-flip-countdown'` shim still works and can be removed; a `// @ts-expect-error` above the import has to go.
+- **ESLint.** With `eslint-plugin-import`, `import Countdown from 'vue3-flip-countdown'` is reported by `import/no-named-as-default`, because the default export is the plugin and `Countdown` is also the name of the component export. Give the default import another name, as the README does now.
+- **More than one app on a page.** `app.use()` used to register the component only in the first app. Every app gets it now.
+- **Template refs.** What a ref to the component exposes (`diff`, `date`, `timeData` and so on) was never documented and can still be read. Setting `diff` from outside no longer does anything.
