@@ -26,6 +26,7 @@ An update for 0.1.x that keeps the component, its props and event, the markup, t
 
 - The package no longer bundles moment, uuid and core-js. The minified build went from 365 kB to 10 kB.
 - The build runs on current Node versions (Rollup), and `npm test` runs a test suite.
+- `dist/demo.html` is no longer part of the package.
 
 ### Unchanged on purpose
 
@@ -39,7 +40,7 @@ An update for 0.1.x that keeps the component, its props and event, the markup, t
 - **The first second.** The cards no longer show `00` and flip to the time left after a second; they show it at once, and a prop that changes during that second shows at once too. A component that is mounted without a deadline and given one later therefore shows the built-in default (32 days) until then, where it used to show `00` for up to a second. Mount it with `v-if` once the deadline is known.
 - **Props that used to be read once.** `labels`, `showDays`, `showHours`, `showMinutes` and `showSeconds` are applied when they change after mount.
 - **Vue.** The package needs Vue 3.2 or newer, as 0.1.x did in practice, and expects the app to have `vue` installed. With a pre-release of Vue other than 3.6, npm may need `--legacy-peer-deps`.
-- **TypeScript.** The package has its own types now. A `declare module 'vue3-flip-countdown'` shim still works and can be removed; a `// @ts-expect-error` above the import has to go.
+- **TypeScript.** The package has its own types now. A `declare module 'vue3-flip-countdown'` shim still works but hides them, so remove it; a `// @ts-expect-error` above the import has to go.
 - **ESLint.** With `eslint-plugin-import`, `import Countdown from 'vue3-flip-countdown'` is reported by `import/no-named-as-default`, because the default export is the plugin and `Countdown` is also the name of the component export. Give the default import another name, as the README does now.
 - **More than one app on a page.** `app.use()` used to register the component only in the first app. Every app gets it now.
 - **Template refs.** What a ref to the component exposes (`diff`, `date`, `timeData` and so on) was never documented and can still be read. Setting `diff` from outside no longer does anything.

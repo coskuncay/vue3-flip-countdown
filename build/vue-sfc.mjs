@@ -20,6 +20,7 @@ const cssTargets = ['chrome58', 'edge16', 'firefox57', 'safari11']
 
 export default function vueSfc({ cssFileName }) {
     let css = ''
+    let component = null
 
     return {
         name: 'vue-sfc',
@@ -28,6 +29,12 @@ export default function vueSfc({ cssFileName }) {
             if (!id.endsWith('.vue')) {
                 return null
             }
+            // One component with one scoped style block is all this plugin handles: there is
+            // one scope id and one stylesheet.
+            if (component && component !== id) {
+                this.error(`build/vue-sfc.mjs compiles a single component, and ${component} is one already`)
+            }
+            component = id
             // The compiler generates production code only when it is loaded in production mode.
             process.env.NODE_ENV = 'production'
             const { parse, compileScript, compileTemplate, compileStyleAsync, rewriteDefault } = await import('@vue/compiler-sfc')
@@ -51,6 +58,9 @@ export default function vueSfc({ cssFileName }) {
                 this.error(template.errors[0])
             }
 
+            if (descriptor.styles.length !== 1 || !descriptor.styles[0].scoped || descriptor.styles[0].lang !== 'less') {
+                this.error('build/vue-sfc.mjs expects exactly one <style lang="less" scoped> block')
+            }
             const [style] = descriptor.styles
             const plain = await less.render(style.content, { filename: id })
             const scoped = await compileStyleAsync({

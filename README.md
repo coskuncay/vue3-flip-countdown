@@ -219,9 +219,22 @@ The file holds the same styles that the JavaScript adds, so it is only needed fo
 </script>
 ```
 
+In a template that is written in the HTML page itself, like this one, prop names have to be in kebab-case: `count-up`, `main-color`, `show-days`. `deadlineISO` is `deadline-i-s-o` there.
+
 ## TypeScript
 
-Type declarations are included, no `declare module` is needed.
+Type declarations are included, no `declare module` is needed. If the project has a `declare module 'vue3-flip-countdown'` from the time before the package had types, remove it: it takes precedence, and everything stays `any`.
+
+The component that `app.use()` registers globally is typed in templates once it is declared, in a `.d.ts` file of the project:
+
+```ts
+declare module 'vue' {
+  interface GlobalComponents {
+    'vue3-flip-countdown': typeof import('vue3-flip-countdown')['Countdown']
+  }
+}
+export {}
+```
 
 ## Development
 
@@ -230,7 +243,7 @@ npm install
 npm test
 ```
 
-`npm test` builds `dist` and runs the tests in `tests`. `npm run build` only builds.
+`npm test` builds `dist` and runs the tests in `tests`. `npm run build` only builds. The tests need Node 20.19, 22.13, or 24 and newer.
 
 # References
 

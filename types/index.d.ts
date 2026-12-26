@@ -42,13 +42,13 @@ export declare const Countdown: DefineComponent<
         /** Deadline as `YYYY-MM-DD HH:mm:ss` in local time. Defaults to 32 days and 10 seconds after the page loaded. */
         deadline: { type: PropType<string>; required: false; default: string }
         /** Deadline as an ISO 8601 string, e.g. `2030-12-31T23:59:59.000Z`. Wins over `deadlineDate` and `deadline`. */
-        deadlineISO: { type: PropType<string>; required: false }
+        deadlineISO: { type: PropType<string | null>; required: false }
         /** Deadline as a `Date`. Wins over `deadline`. */
-        deadlineDate: { type: PropType<Date>; required: false }
+        deadlineDate: { type: PropType<Date | null>; required: false }
         /** Font size of the cards, e.g. `3rem`. */
-        countdownSize: { type: PropType<string>; required: false }
+        countdownSize: { type: PropType<string | null>; required: false }
         /** Font size of the labels, e.g. `1.2rem`. */
-        labelSize: { type: PropType<string>; required: false }
+        labelSize: { type: PropType<string | null>; required: false }
         /** Shows zeros instead of the remaining time; a running countdown emits `timeElapsed` when it is set. */
         stop: { type: PropType<boolean>; required: false; default: boolean }
         /** Shows the time elapsed since the deadline instead of the time left until it. */
@@ -74,8 +74,8 @@ export declare const Countdown: DefineComponent<
     ComponentOptionsMixin,
     ComponentOptionsMixin,
     {
-        /** A countdown reached zero: the deadline was reached, or `stop` was set while time was left. */
-        timeElapsed: () => true
+        /** A countdown reached zero: the deadline was reached, or `stop` was set while time was left. No arguments. */
+        timeElapsed: (...args: any[]) => void
     }
 >
 

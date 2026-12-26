@@ -1,0 +1,13 @@
+{
+    "compilerOptions": {
+        "strict": true,
+        "noEmit": true,
+        "target": "es2020",
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "skipLibCheck": false,
+        "types": [],
+        "paths": { "vue3-flip-countdown": ["../../types/index.d.ts"] }
+    },
+    "include": ["usage.ts"]
+}

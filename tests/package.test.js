@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const { pathToFileURL } = require('node:url')
+const { execSync } = require('node:child_process')
 const acorn = require('acorn')
 
 const root = path.join(__dirname, '..')
@@ -21,6 +22,25 @@ test('keeps the entry points of 0.1.x and adds an ES module, types and a stylesh
     for (const file of ['vue3-flip-countdown.common.js', 'vue3-flip-countdown.umd.js', 'vue3-flip-countdown.umd.min.js', 'vue3-flip-countdown.css']) {
         assert.ok(fs.existsSync(dist(file)), `${file} is missing`)
     }
+})
+
+test('publishes the builds, the types, the readme and the changelog, and nothing else', (t) => {
+    if (!fs.existsSync(path.join(root, 'src', 'Countdown.vue'))) {
+        t.skip('not in the repository')
+        return
+    }
+    const [{ files }] = JSON.parse(execSync('npm pack --dry-run --json --ignore-scripts', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    assert.deepEqual(files.map((file) => file.path).sort(), [
+        'CHANGELOG.md',
+        'README.md',
+        'dist/vue3-flip-countdown.common.js',
+        'dist/vue3-flip-countdown.css',
+        'dist/vue3-flip-countdown.esm.js',
+        'dist/vue3-flip-countdown.umd.js',
+        'dist/vue3-flip-countdown.umd.min.js',
+        'package.json',
+        'types/index.d.ts',
+    ])
 })
 
 test('the CommonJS build loads without a DOM and exports what 0.1.x exported', () => {
@@ -103,6 +123,15 @@ test('every bundle is plain ES2015, so bundlers that do not transpile dependenci
     acorn.parse(fs.readFileSync(dist('vue3-flip-countdown.esm.js'), 'utf8'), { ecmaVersion: 2015, sourceType: 'module' })
     for (const file of ['vue3-flip-countdown.common.js', 'vue3-flip-countdown.umd.js', 'vue3-flip-countdown.umd.min.js']) {
         acorn.parse(fs.readFileSync(dist(file), 'utf8'), { ecmaVersion: 2015, sourceType: 'script' })
+    }
+})
+
+test('the component is compiled for production', () => {
+    // The development mode of the compiler names its placeholder comments, which changes the markup.
+    for (const file of ['vue3-flip-countdown.esm.js', 'vue3-flip-countdown.common.js', 'vue3-flip-countdown.umd.js', 'vue3-flip-countdown.umd.min.js']) {
+        const code = fs.readFileSync(dist(file), 'utf8')
+        assert.ok(!code.includes('"v-if"'), file)
+        assert.ok(code.includes('data-v-3d37764e'), file)
     }
 })
 

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { transform } from 'esbuild'
 import vueSfc from './build/vue-sfc.mjs'
 
@@ -17,6 +17,14 @@ const es2015 = ({ minify = false } = {}) => ({
     },
 })
 
+// Everything in dist is published, so a build starts from an empty directory.
+const clean = () => ({
+    name: 'clean',
+    buildStart() {
+        rmSync(new URL('./dist', import.meta.url), { recursive: true, force: true })
+    },
+})
+
 // The file names and the UMD global are part of the public interface of the package.
 const output = (suffix, format, { minify } = {}) => ({
     file: `dist/${name}.${suffix}.js`,
@@ -31,7 +39,7 @@ const output = (suffix, format, { minify } = {}) => ({
 export default {
     input: 'src/index.js',
     external: ['vue'],
-    plugins: [vueSfc({ cssFileName: `${name}.css` })],
+    plugins: [clean(), vueSfc({ cssFileName: `${name}.css` })],
     output: [
         output('esm', 'es'),
         output('common', 'cjs'),
