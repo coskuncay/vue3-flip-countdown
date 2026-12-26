@@ -33,7 +33,7 @@ pnpm add vue3-flip-countdown@latest
 
 ### Changed
 
-- The package no longer bundles moment, uuid and core-js. The minified build went from 365 kB to 10 kB.
+- The package no longer bundles moment, uuid and core-js. The minified build went from 365 kB to 12 kB, and the package from 446 kB to 16 kB.
 - The build runs on current Node versions (Rollup), and `npm test` runs a test suite.
 - `dist/demo.html` is no longer part of the package.
 
