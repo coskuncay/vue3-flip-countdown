@@ -11,6 +11,8 @@ const clock = installClock('2030-06-15T10:00:00.250')
 
 const { createApp, h, KeepAlive, nextTick, reactive, resolveComponent } = require('vue')
 const lib = require('../dist/vue3-flip-countdown.common.js')
+// The second the package was loaded in: the default deadline is measured from it.
+const loaded = Math.trunc(Date.now() / 1000)
 
 const DAY = 24 * 60 * 60
 
@@ -97,9 +99,11 @@ test('adds its stylesheet to the page once', () => {
 })
 
 test('counts down to 32 days and 10 seconds after the page loaded when no deadline is given', async () => {
+    // The tests before this one may have moved the clock.
+    const left = 32 * DAY + 10 - (Math.trunc(Date.now() / 1000) - loaded)
     const view = mount()
     await nextTick()
-    assert.equal(view.digits(), '32:00:00:10')
+    assert.equal(view.digits(), [Math.trunc(left / DAY), Math.trunc(left / 3600) % 24, Math.trunc(left / 60) % 60, left % 60].map(pad).join(':'))
 })
 
 test('shows the time left as soon as it is mounted (#8)', async () => {
@@ -123,7 +127,9 @@ test('does not play a flip from the placeholder when it is mounted', async () =>
     }
     try {
         const view = mount({ deadline: text(DAY) })
-        assert.deepEqual(asked, [[view.el.querySelector('.flip-clock'), { subtree: true }]])
+        assert.equal(asked.length, 1)
+        assert.ok(asked[0][0] === view.el.querySelector('.flip-clock'))
+        assert.deepEqual(asked[0][1], { subtree: true })
         assert.deepEqual(finished, ['flipTop-3d37764e', 'flipBottom-3d37764e'])
         await seconds(2)
         assert.equal(finished.length, 2, 'later flips are played')

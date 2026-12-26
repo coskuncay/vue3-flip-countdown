@@ -35,7 +35,7 @@
   ],
   "scripts": {
     "build": "rollup -c",
-    "test": "npm run build && node --test",
+    "test": "npm run build && node --test --test-timeout=60000",
     "prepack": "npm run build",
     "prepublishOnly": "npm test"
   },

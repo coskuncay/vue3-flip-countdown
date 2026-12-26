@@ -39,7 +39,9 @@ test('hydrates server-rendered markup without a mismatch, then flips to the time
     const pieces = [...el.querySelectorAll('.flip-clock__piece')]
 
     assert.deepEqual(warnings, [])
-    assert.deepEqual([...el.querySelectorAll('*')], elements, 'the server-rendered elements are reused')
+    // Compared one by one: assert.deepEqual would compare what the elements look like, not which they are.
+    const hydrated = [...el.querySelectorAll('*')]
+    assert.ok(hydrated.length === elements.length && hydrated.every((element, i) => element === elements[i]), 'the server-rendered elements are reused')
     assert.equal(digits(), '00:00:00:00')
 
     await nextTick()
