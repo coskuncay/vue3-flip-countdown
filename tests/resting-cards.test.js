@@ -112,7 +112,7 @@ const server = () => {
 }
 
 test('markup of the server is taken over in an element that is not in the document, too', async () => {
-    // What counts is that the element of the server has a parent, not that the page shows it.
+    // What counts is that the cards of the server have no ids yet, not that the page shows them.
     const el = document.createElement('div')
     el.innerHTML = await renderToString(server())
     const fromServer = el.querySelector('.flip-clock')
@@ -170,7 +170,7 @@ test('at rest, both kinds of flap are where the flip leaves them and the lower h
         '.flip.flip--still .flip-card__bottom-4digits[data-v-3d37764e]', '.flip.flip--still .flip-card__bottom[data-v-3d37764e]',
     ], 'nothing else is changed for a card at rest')
     for (const name of ['flip-card__back', 'flip-card__back-4digits']) {
-        assert.deepEqual(declarations(`.flip.flip--still .${name}[data-v-3d37764e]:before`), ['animation:none', 'opacity:0', 'transform:rotateX(-89deg)'], name)
+        assert.deepEqual(declarations(`.flip.flip--still .${name}[data-v-3d37764e]:before`), ['animation:none', 'opacity:0', 'transform:rotateX(-89.99deg)'], name)
     }
     for (const name of ['flip-card__bottom', 'flip-card__bottom-4digits']) {
         assert.deepEqual(declarations(`.flip.flip--still .${name}[data-v-3d37764e]`), ['animation:none'], name)

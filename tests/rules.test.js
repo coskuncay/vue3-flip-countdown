@@ -194,6 +194,21 @@ test('cards that are made anew when flipAnimation is switched on come in at rest
     assert.deepEqual(view.still(), [true, false, false, false], 'switching it off changes no class')
 })
 
+test('every card that has flipped comes in at rest when flipAnimation is switched on, not only the seconds', async () => {
+    // One day left: the first tick moves all four cards.
+    const view = mount({ deadline: text(DAY), flipAnimation: false })
+    await seconds(1)
+    assert.equal(view.digits(), '00:23:59:59')
+    assert.deepEqual(view.pieces().map((piece) => piece.className), Array(4).fill('flip-clock__piece flip'))
+
+    await set(view, { flipAnimation: true })
+    assert.deepEqual(view.flipped(), [true, true, true, true])
+    assert.deepEqual(view.still(), [true, true, true, true])
+
+    await seconds(1)
+    assert.deepEqual(view.still(), [true, true, true, false], 'the next tick flips the card whose number changes, and only that one')
+})
+
 test('a card that never moved gets no class when it is shown again or comes back', async () => {
     // 0.1.x gave `flip` to the cards whose number had changed, and to no others.
     const view = mount({ deadline: text(90) })

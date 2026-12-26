@@ -85,10 +85,11 @@ export default {
 
         // The element this instance is about to take over, if the server rendered its markup.
         // Cards from the server have no ids. A vnode that Vue renders once more brings the
-        // element of its earlier mount along, and the cards of that one have them.
+        // element of its earlier mount along, and the cards of that one have them. Where the
+        // server left a comment or a text in this place, Vue builds the countdown itself.
         const instance = getCurrentInstance();
         const givenEl = instance && instance.vnode && instance.vnode.el;
-        const serverEl = givenEl && ![].some.call(givenEl.children || [], (child) => child.id) ? givenEl : null;
+        const serverEl = givenEl && givenEl.nodeType === 1 && ![].some.call(givenEl.children, (child) => child.id) ? givenEl : null;
 
         // The root element. It is read from the instance rather than through a template ref:
         // a ref would stop the whole app from mounting where the component is rendered by
@@ -746,15 +747,16 @@ export default {
 }
 
 // A card that was moved without a flip rests where the flip ends, with nothing animated: the
-// flap with the earlier value is turned away and not to be seen. It stops one degree short
-// of the end. Turned all the way it takes up no room at all, and Chromium, which sorts the
+// flap with the earlier value is turned away and not to be seen. It stops a hair short of
+// the end. Turned all the way it takes up no room at all, and Chromium, which sorts the
 // parts of a card into layers by the room they take up, then draws the card a little
 // differently from one that has flipped: the line between the halves gets fainter where
-// something around the countdown has a transform.
+// something around the countdown has a transform. Much further from the end, the flap
+// would show as a thin line on a page that forces the opacity of pseudo-elements.
 .flip.flip--still .flip-card__back::before,
 .flip.flip--still .flip-card__back-4digits::before {
     animation: none;
-    transform: rotateX(-89deg);
+    transform: rotateX(-89.99deg);
     opacity: 0;
 }
 

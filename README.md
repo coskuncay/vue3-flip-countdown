@@ -119,9 +119,10 @@ export default {
     }
   },
   mounted() {
-    // the event may not come for a deadline that passes during the first ticks
+    // the event does not come for a deadline that passes before the countdown has ticked twice,
+    // so a timer waits for the deadline as well (a timer cannot wait longer than 24 days)
     const left = new Date(this.deadline) - new Date()
-    if (left < 10000) {
+    if (left < 2 ** 31) {
       setTimeout(() => { this.expired = true }, Math.max(left, 0))
     }
   }

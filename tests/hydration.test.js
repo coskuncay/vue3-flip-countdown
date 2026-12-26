@@ -9,7 +9,7 @@ const { installClock } = require('./helpers/clock')
 installDom()
 const clock = installClock('2030-06-15T10:00:00.250')
 
-const { createSSRApp, h, KeepAlive, nextTick } = require('vue')
+const { createCommentVNode, createSSRApp, h, KeepAlive, nextTick, withDirectives } = require('vue')
 const { renderToString } = require('@vue/server-renderer')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 
@@ -76,3 +76,43 @@ test('inside <KeepAlive> too, the flip from the server-rendered 00 is played', a
         el.remove()
     }
 })
+
+for (const [what, placeholder] of [['a comment', () => createCommentVNode('v-if')], ['a text', () => 'loading']]) {
+    test(`a countdown that finds ${what} of the server in its place is mounted like any other`, async () => {
+        // A `v-if` that is false on the server and true in the browser: the node that Vue hands
+        // to the component is a comment (or a text). Vue throws it away and builds the countdown,
+        // which was never on screen with 00: no flip, and the ids are in the first render.
+        const deadline = '2030-06-16 12:03:04'
+        const found = []
+        const look = { mounted: (root) => found.push([...root.children].map((piece) => /^flip-card-[a-z]+-[0-9a-f-]{36}$/.test(piece.id)).join()) }
+        const view = (inBrowser) => createSSRApp({ render: () => h('div', [inBrowser ? withDirectives(h(lib.Countdown, { deadline }), [[look]]) : placeholder()]) })
+        const el = document.body.appendChild(document.createElement('div'))
+        el.innerHTML = await renderToString(view(false))
+        assert.equal(el.querySelector('.flip-clock'), null)
+
+        const errors = []
+        const app = view(true)
+        app.config.warnHandler = () => {}
+        app.config.errorHandler = (error) => errors.push(error.message)
+        const error = console.error
+        console.error = () => {}
+        try {
+            app.mount(el)
+            await nextTick()
+        } finally {
+            console.error = error
+        }
+        try {
+            assert.deepEqual(errors, [])
+            assert.deepEqual(found, ['true,true,true,true'], 'in the mounted hook of a directive, which runs before that of the countdown')
+            const pieces = [...el.querySelectorAll('.flip-clock__piece')]
+            assert.equal(pieces.length, 4)
+            assert.deepEqual(pieces.map((piece) => piece.className), Array(4).fill('flip-clock__piece flip flip--still'))
+            // the tests before this one have let seconds pass
+            assert.match(pieces.map((piece) => piece.querySelector('b').textContent).join(':'), /^01:02:03:0[0-4]$/)
+        } finally {
+            app.unmount()
+            el.remove()
+        }
+    })
+}

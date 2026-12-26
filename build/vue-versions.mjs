@@ -59,7 +59,7 @@ for (const version of versions) {
             const report = []
             lines.forEach((line, i) => {
                 if (/^not ok /.test(line)) {
-                    const next = lines.findIndex((other, j) => j > i && /^(not )?ok |^# /.test(other))
+                    const next = lines.findIndex((other, j) => j > i && /^(not )?ok |^# |^1\.\./.test(other))
                     report.push(...lines.slice(i, next === -1 ? i + 40 : Math.min(next, i + 40)))
                 }
             })
