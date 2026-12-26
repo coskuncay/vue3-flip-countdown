@@ -209,7 +209,7 @@ The file holds the same styles that the JavaScript adds, so it is only needed fo
 
 ```html
 <script src="https://unpkg.com/vue@3"></script>
-<script src="https://unpkg.com/vue3-flip-countdown"></script>
+<script src="https://unpkg.com/vue3-flip-countdown@0.2"></script>
 
 <div id="app">
   <vue3-flip-countdown deadline="2030-12-31 23:59:59"></vue3-flip-countdown>
