@@ -30,7 +30,7 @@ test('the page gets the stylesheet of dist/vue3-flip-countdown.css', () => {
 })
 
 test('the stylesheet has a rule for the classes the component renders, and for no others', async () => {
-    const views = [mount({ deadline: text(90) }), mount({ deadline: text(1000 * DAY) }), mount({ deadline: text(90), flipAnimation: false })]
+    const views = [mount({ deadline: text(90) }), mount({ deadline: text(1000 * DAY) }), mount({ deadline: text(10000 * DAY) }), mount({ deadline: text(90), flipAnimation: false })]
     await nextTick()
     const rendered = unique(views.flatMap((view) => [...view.el.querySelectorAll('[class]')].flatMap((element) => [...element.classList])))
 
@@ -43,9 +43,11 @@ test('the stylesheet has a rule for the classes the component renders, and for n
 })
 
 test('the stylesheet reads exactly the custom properties the component sets', async () => {
-    const view = mount({ deadline: text(90) })
+    // The colours on the root element, and the width of a days card with five digits or more.
+    const view = mount({ deadline: text(10000 * DAY) })
     await nextTick()
-    const set = unique(view.root().getAttribute('style').match(/--[\w-]+(?=:)/g))
+    const styles = [view.root(), ...view.el.querySelectorAll('.flip-card')].map((element) => element.getAttribute('style') || '').join(';')
+    const set = unique(styles.match(/--[\w-]+(?=:)/g))
     const used = unique(css.match(/var\(--[\w-]+/g).map((name) => name.slice(4)))
     assert.deepEqual(used, set)
 })

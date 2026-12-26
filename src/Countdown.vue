@@ -3,7 +3,7 @@
     <template v-for="(data, idx) in timeData" :key="idx">
         <span class="flip-clock__piece" :id="data.elementId" v-show="data.show">
             <div v-if="flipAnimation">
-                <span class="flip-clock__card flip-card" :style="countdownSize ? `font-size:${countdownSize}` : ''">
+                <span :class="flipCardClass(idx)" :style="flipCardStyle(idx)">
                     <b :class="cardClass('flip-card__top', idx)">{{twoDigits(data.current)}}</b>
                     <b :class="cardClass('flip-card__bottom', idx)" :data-value="twoDigits(data.current)"></b>
                     <b :class="cardClass('flip-card__back', idx)" :data-value="twoDigits(data.previous)"></b>
@@ -141,6 +141,19 @@ export default {
         // The days card is wider once it has to show four digits.
         const cardClass = (name, idx) => {
             return idx === 0 && timeData.value[0].current >= 1000 ? name + '-4digits' : name;
+        }
+
+        // From five digits on it grows with the number: one more digit, one digit wider.
+        const moreDigits = (idx) => (idx === 0 ? Math.max(String(timeData.value[0].current).length - 4, 0) : 0);
+
+        const flipCardClass = (idx) => {
+            return moreDigits(idx) ? 'flip-clock__card flip-card flip-card--wide' : 'flip-clock__card flip-card';
+        }
+
+        const flipCardStyle = (idx) => {
+            const size = props.countdownSize ? `font-size:${props.countdownSize}` : '';
+            const digits = moreDigits(idx);
+            return digits ? `${size ? size + ';' : ''}--flip-card-width:${(2.65 + 0.556 * digits).toFixed(2)}em` : size;
         }
 
         const twoDigits = (value) => {
@@ -406,6 +419,8 @@ export default {
             emit,
             cssVars,
             cardClass,
+            flipCardClass,
+            flipCardStyle,
         }
     },
     props: {
@@ -608,6 +623,17 @@ export default {
     transform-style: preserve-3d;
     width: 2.65em;
     height: @halfHeight;
+}
+
+// Five digits and more: the component sets the width that the number needs.
+.flip-card--wide {
+    .flip-card__top-4digits,
+    .flip-card__bottom-4digits,
+    .flip-card__back-bottom-4digits,
+    .flip-card__back-4digits::before,
+    .flip-card__back-4digits::after {
+        width: var(--flip-card-width);
+    }
 }
 
 .flip-card__bottom,

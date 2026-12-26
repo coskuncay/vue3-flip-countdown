@@ -166,7 +166,7 @@ data() {
 }
 ```
 
-The days card has room for four digits (9999 days).
+The days card grows with the number of days: three digits fit the regular card, and it gets wider for each digit after that.
 
 ## Counting up
 

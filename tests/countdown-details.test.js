@@ -6,7 +6,7 @@ const assert = require('node:assert/strict')
 const { installDom, html } = require('./helpers/dom')
 const { installClock } = require('./helpers/clock')
 const { createMounter } = require('./helpers/mount')
-const { DAY, text, face } = require('./helpers/deadline')
+const { DAY, text, iso, face } = require('./helpers/deadline')
 
 installDom()
 const clock = installClock('2030-06-15T10:00:00.250')
@@ -64,6 +64,34 @@ test('the days card is wide from 1000 days on', async () => {
     await seconds(2)
     assert.equal(view.digits(), '999:23:59:59')
     assert.equal(classes(view), 'flip-card__top flip-card__bottom flip-card__back flip-card__back-bottom')
+})
+
+test('from five digits on, the days card is as wide as the number needs', async () => {
+    const card = (view) => view.pieces()[0].querySelector('.flip-card')
+    const others = (view) => view.pieces().slice(1).map((piece) => piece.querySelector('.flip-card'))
+
+    const view = mount({ deadline: text(10000 * DAY + 1), countdownSize: '2rem' })
+    await nextTick()
+    assert.equal(view.digits(), '10000:00:00:01')
+    assert.equal(card(view).className, 'flip-clock__card flip-card flip-card--wide')
+    assert.equal(card(view).style.getPropertyValue('--flip-card-width'), '3.21em')
+    assert.equal(card(view).style.fontSize, '2rem')
+    others(view).forEach((other) => {
+        assert.equal(other.className, 'flip-clock__card flip-card')
+        assert.equal(other.style.getPropertyValue('--flip-card-width'), '')
+    })
+
+    await seconds(2)
+    assert.equal(view.digits(), '9999:23:59:59')
+    assert.equal(card(view).className, 'flip-clock__card flip-card')
+    assert.equal(card(view).style.getPropertyValue('--flip-card-width'), '')
+    assert.equal(card(view).style.fontSize, '2rem')
+
+    const long = mount({ deadlineISO: iso(-123456 * DAY), countUp: true })
+    await nextTick()
+    assert.equal(long.digits(), '123456:00:00:00')
+    assert.equal(card(long).style.getPropertyValue('--flip-card-width'), '3.76em')
+    assert.equal(card(long).getAttribute('style'), '--flip-card-width: 3.76em;')
 })
 
 test('every countdown has its own ids: one random UUID for its four cards', async () => {

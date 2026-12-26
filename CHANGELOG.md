@@ -29,6 +29,7 @@ pnpm add vue3-flip-countdown@latest
 - TypeScript declarations ([#9](https://github.com/coskuncay/vue3-flip-countdown/issues/9)).
 - An ES module build (`module` field) next to the CommonJS and UMD builds.
 - `dist/vue3-flip-countdown.css`, the stylesheet as a file. It is still added to the page automatically.
+- The days card grows for numbers of five digits and more (27 years and up), which used to run over its edge. Counting up from a date long ago makes them likely.
 
 ### Changed
 
