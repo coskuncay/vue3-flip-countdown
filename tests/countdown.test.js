@@ -127,6 +127,9 @@ test('does not play a flip from the placeholder when it is mounted', async () =>
     }
     try {
         const view = mount({ deadline: text(DAY) })
+        assert.deepEqual(finished, [], 'not while the code that mounts it is running')
+        // Before the page is painted again: when that code is done.
+        await nextTick()
         assert.equal(asked.length, 1)
         assert.ok(asked[0][0] === view.el.querySelector('.flip-clock'))
         assert.deepEqual(asked[0][1], { subtree: true })
@@ -153,6 +156,7 @@ test('leaves the animations that the page runs on the component alone', async ()
     ]
     try {
         const view = mount({ deadline: text(DAY) })
+        await nextTick()
         assert.deepEqual(finished, ['flipTop-3d37764e', 'flipBottom-3d37764e'])
         assert.deepEqual(view.errors, [])
     } finally {
@@ -262,7 +266,7 @@ test('until the first tick, the cards show a change at once and without a flip',
         await nextTick()
         assert.equal(digits(), '00:00:01:30')
         const skipped = finished.length
-        assert.ok(skipped > 1, 'when it was mounted, and for the changes')
+        assert.ok(skipped > 0, 'the flips to the new values are finished')
 
         clock.tick(1000)
         await nextTick()
@@ -404,7 +408,7 @@ test('reports an invalid deadline with the errors of 0.1.x', async () => {
 
     await set(view, { deadlineISO: 'not a date either' })
     await seconds(1)
-    assert.equal(view.errors.length, 3)
+    assert.equal(view.errors.length, 2, '0.1.x did not look at deadlineISO after mount, so it raises no error')
     assert.equal(view.digits(), '00:00:01:27')
 
     assert.deepEqual(mount({ deadline: '' }).errors, ["Missing props 'deadline'"])
@@ -545,10 +549,12 @@ test('a vnode that is mounted a second time is not taken for server-rendered mar
         const app = createApp({ render: () => (state.on ? vnode : null) })
         app.config.warnHandler = () => {}
         app.mount(el)
+        await nextTick()
         assert.equal(skipped, 1)
         state.on = false
         await nextTick()
         state.on = true
+        await nextTick()
         await nextTick()
         assert.equal(el.querySelectorAll('.flip-clock__piece').length, 4)
         assert.equal(skipped, 2, 'no flip from 00 is played')

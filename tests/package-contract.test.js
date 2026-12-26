@@ -64,8 +64,8 @@ test('uses nothing of Vue that Vue 3.2.0 does not have', () => {
     // the tests run on the Vue in devDependencies, which has more than the oldest Vue the package supports.
     assert.deepEqual(imports.sort(), [
         'Fragment', 'computed', 'createCommentVNode', 'createElementBlock', 'createElementVNode', 'getCurrentInstance',
-        'normalizeClass', 'normalizeStyle', 'onActivated', 'onBeforeMount', 'onMounted', 'onUnmounted', 'onUpdated',
-        'openBlock', 'ref', 'renderList', 'toDisplayString', 'toRefs', 'vShow', 'watch', 'withDirectives',
+        'normalizeClass', 'normalizeStyle', 'onActivated', 'onBeforeMount', 'onDeactivated', 'onMounted', 'onUnmounted',
+        'onUpdated', 'openBlock', 'ref', 'renderList', 'toDisplayString', 'toRefs', 'vShow', 'watch', 'withDirectives',
     ])
 })
 

@@ -9,7 +9,7 @@ const { installClock } = require('./helpers/clock')
 installDom()
 const clock = installClock('2030-06-15T10:00:00.250')
 
-const { createSSRApp, h, nextTick } = require('vue')
+const { createSSRApp, h, KeepAlive, nextTick } = require('vue')
 const { renderToString } = require('vue/server-renderer')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 
@@ -56,4 +56,37 @@ test('hydrates server-rendered markup without a mismatch, then flips to the time
     assert.equal(digits(), '01:02:03:03')
     assert.deepEqual(warnings, [])
 
+})
+
+test('inside <KeepAlive> too, the flip from the server-rendered 00 is played', async () => {
+    // <KeepAlive> calls the activated hook when the component is mounted as well.
+    const view = () => createSSRApp({ render: () => h(KeepAlive, null, { default: () => h(lib.Countdown, { deadline: '2030-06-16 12:03:04' }) }) })
+    const el = document.body.appendChild(document.createElement('div'))
+    el.innerHTML = await renderToString(view())
+    const fromServer = el.querySelector('.flip-clock')
+
+    let asked = 0
+    Element.prototype.getAnimations = () => {
+        asked++
+        return []
+    }
+    try {
+        const app = view()
+        app.config.warnHandler = () => {}
+        app.mount(el)
+        await nextTick()
+        await nextTick()
+        // Up to Vue 3.2.25 the markup of <KeepAlive> does not hydrate: Vue builds the content anew,
+        // and the countdown is mounted like any other.
+        if (el.querySelector('.flip-clock') === fromServer) {
+            assert.equal(asked, 0)
+        }
+        // the test before this one has let a second pass
+        assert.match([...el.querySelectorAll('.flip-card__top')].map((b) => b.textContent).join(':'), /^01:02:03:0[34]$/)
+        assert.deepEqual([...el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.classList.contains('flip')), [true, true, true, true])
+        app.unmount()
+    } finally {
+        delete Element.prototype.getAnimations
+        el.remove()
+    }
 })

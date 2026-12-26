@@ -15,7 +15,7 @@ const clock = installClock('2030-06-15T10:00:00.250')
 const vue = require('vue')
 const lib = require('../dist/vue3-flip-countdown.common.js')
 
-const { nextTick } = vue
+const { createApp, h, nextTick } = vue
 const { mount, unmountAll, seconds } = createMounter(vue, lib.Countdown, clock)
 
 afterEach(unmountAll)
@@ -123,6 +123,7 @@ test('finishes the animations of its own cards when it is mounted, and no others
     }
     try {
         const view = mount({ deadline: text(DAY) })
+        await nextTick()
         assert.equal(calls.length, 1)
         assert.ok(calls[0].element === view.root(), 'the root element of the component is asked, not the page or the element around it')
         assert.deepEqual(calls[0].options, { subtree: true }, 'the animations run on the cards inside the root element')
@@ -150,4 +151,65 @@ test('new labels keep the cards: same elements, same order, same state', async (
     assert.equal(view.digits(), '01:02:03:04')
     assert.deepEqual(view.flipped(), [true, false, true, true])
     assert.deepEqual(view.warnings, [])
+})
+
+test('the first flip of a card does not make the browser work out the layout', async () => {
+    // Starting an animation over needs that; a card that has not flipped yet has nothing to start
+    // over, and a page with many countdowns would pay for it card by card.
+    const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    let reads = 0
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get() {
+            reads++
+            return 0
+        },
+    })
+    try {
+        const view = mount({ deadline: text(DAY + 2 * 3600 + 3 * 60 + 4) })
+        await nextTick()
+        assert.deepEqual(view.flipped(), [true, true, true, true])
+        assert.equal(reads, 0)
+        await seconds(1)
+        assert.equal(reads, 1, 'the second flip of the seconds card does')
+    } finally {
+        if (offsetWidth) {
+            Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offsetWidth)
+        } else {
+            delete HTMLElement.prototype.offsetWidth
+        }
+    }
+})
+
+test('many countdowns that are mounted together look at the animations of the page once', async () => {
+    const el = document.body.appendChild(document.createElement('div'))
+    const outside = document.body.appendChild(document.createElement('b'))
+    const finished = []
+    let perElement = 0
+    let perDocument = 0
+    Element.prototype.getAnimations = () => {
+        perElement++
+        return []
+    }
+    document.getAnimations = () => {
+        perDocument++
+        const animation = (animationName, target) => ({ animationName, effect: { target }, finish: () => finished.push(`${animationName} in ${target.parentElement.className || target.tagName}`) })
+        const card = el.querySelector('.flip-card__back')
+        // one flip inside a countdown, a flip somewhere else on the page, and another animation inside a countdown
+        return [animation('flipTop-3d37764e', card), animation('flipTop-3d37764e', outside), animation('fadeIn', card)]
+    }
+    const app = createApp({ render: () => Array.from({ length: 40 }, (_, i) => h(lib.Countdown, { key: i, deadline: text(DAY + i) })) })
+    try {
+        app.mount(el)
+        await nextTick()
+        assert.equal(el.querySelectorAll('.flip-clock').length, 40)
+        assert.deepEqual([perDocument, perElement], [1, 0])
+        assert.deepEqual(finished, ['flipTop-3d37764e in flip-clock__card flip-card'], 'and finish the flips of the countdowns only')
+    } finally {
+        delete Element.prototype.getAnimations
+        delete document.getAnimations
+        app.unmount()
+        el.remove()
+        outside.remove()
+    }
 })

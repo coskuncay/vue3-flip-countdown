@@ -97,7 +97,7 @@ export default {
 
 The event has no arguments. If the deadline is moved to a later time afterwards, the countdown runs again and emits `timeElapsed` again when it ends.
 
-`timeElapsed` is not emitted when the deadline has already passed at the moment the component is mounted, or passes within the second after that. If you need to know that, compare the deadline with the current time yourself:
+`timeElapsed` is emitted when a tick of the countdown finds no time left and the tick before it found some. So it is not emitted when the deadline has already passed at the moment the component is mounted, or passes before two ticks have run, which can be up to two seconds later. If you need to know that, compare the deadline with the current time yourself:
 
 ```vue
 <template>
@@ -115,7 +115,8 @@ export default {
     const deadline = '2030-12-31T23:59:59.000Z'
     return {
       deadline,
-      expired: new Date(deadline) <= new Date(),
+      // with less than two seconds left the event may not come any more
+      expired: new Date(deadline) - new Date() < 2000,
     }
   }
 }
@@ -146,9 +147,11 @@ export default {
 | showSeconds | Boolean | true |
 | labels | Object | {days: 'Days',hours: 'Hours',minutes: 'Minutes',seconds: 'Seconds',} |
 
-Use one of `deadlineISO`, `deadlineDate` or `deadline`. If more than one is given, `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
+Use one of `deadlineISO`, `deadlineDate` or `deadline`. If more than one is given, `deadlineISO` wins over `deadlineDate`, which wins over `deadline`. That is when the component is mounted. Afterwards the countdown follows the prop that changes; if several change at the same time, the same order decides.
 
-The props can change while the component is on the page. The cards move once a second, so a new deadline, `stop` and `countUp` show at the next tick: the cards flip from the old time to the new one. (During the first second after the component is mounted they show at once.) Setting a deadline prop to an empty value changes nothing, the countdown keeps the deadline it has.
+The props can change while the component is on the page. The cards move once a second, so a new deadline, `stop` and `countUp` show at the next tick: the cards flip from the old time to the new one. (Until the first tick after the component is mounted they show at once.)
+
+Setting `deadlineISO` or `deadlineDate` to an empty value, or to one that cannot be read as a date, changes nothing: the countdown keeps the deadline it has. `deadline` is stricter, as it always was: without a value it goes back to the default of 32 days, and an empty or unreadable one raises an error while the countdown keeps running. To take the countdown away while its deadline is loading, use `v-if`.
 
 Because the deadline is followed, pass a value that stays the same from one render to the next. A deadline worked out from the current time inside the template is a new deadline every time the parent renders, and the countdown starts over:
 
@@ -176,7 +179,7 @@ With `countUp` the component shows the time that has passed since the deadline, 
 <Countdown deadlineISO="2021-11-16T00:00:00.000Z" countUp />
 ```
 
-`timeElapsed` is not emitted while counting up. `stop` shows zeros, and the count continues from the time that has really passed when `stop` is taken away again.
+`timeElapsed` is not emitted while counting up. `stop` shows zeros, and the count continues from the time that has really passed when `stop` is taken away again. Give it a deadline: the default one is 32 days ahead, so without one the cards show zeros.
 
 ## Nuxt and server-side rendering
 
@@ -242,7 +245,7 @@ export {}
 **The countdown shows nothing, or stays at 00.** The app has two copies of Vue, and the countdown runs on the other one. The browser console says so. `npm ls vue` (or `yarn why vue`) shows where they come from. Since 0.2.0 the package uses the `vue` of the app, so updating the package is usually enough. In a workspace with several Vue versions, point the bundler at one copy:
 
 ```js
-// vite.config.js
+// vite.config.js (not needed with @vitejs/plugin-vue, which does this itself)
 export default { resolve: { dedupe: ['vue'] } }
 
 // webpack.config.js (with Vue CLI: under configureWebpack in vue.config.js)

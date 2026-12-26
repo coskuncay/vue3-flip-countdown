@@ -25,6 +25,7 @@ import {
     getCurrentInstance,
     onActivated,
     onBeforeMount,
+    onDeactivated,
     onMounted,
     onUnmounted,
     onUpdated,
@@ -58,6 +59,76 @@ const uniqueId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (
 // Said once: the component is rendered by another copy of Vue than the one imported above.
 let warnedAboutVue = false;
 
+// The names of the two animations of a flip. The stylesheet ends them with the scope id.
+const flipAnimation = /^flip(Top|Bottom)-/;
+
+// Elements whose flips are to be finished, collected until the code that is running is done.
+// A page with many countdowns mounts them in one go: looking at the animations of the page
+// once for all of them, instead of once for each, keeps that quick.
+let unfinished = [];
+
+const finish = (animation) => {
+    try {
+        animation.finish();
+    } catch (e) {
+        // then it plays
+    }
+}
+
+// Whether an animation runs on one of some elements, or on something inside one.
+const runsIn = (animation, elements) => {
+    for (let node = animation.effect && animation.effect.target; node; node = node.parentNode) {
+        if (elements.has(node)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const finishFlips = () => {
+    const elements = unfinished;
+    unfinished = [];
+    try {
+        // One element is asked itself. Several are sorted by the document, shadow root or
+        // detached tree they are in, and that is asked once for all of them.
+        const places = new Map();
+        elements.forEach((el) => {
+            const place = elements.length > 1 && el.getRootNode ? el.getRootNode() : el;
+            places.set(place, (places.get(place) || new Set()).add(el));
+        });
+        places.forEach((inside, place) => {
+            if (!place.getAnimations) {
+                inside.forEach((el) => {
+                    el.getAnimations({ subtree: true }).forEach((animation) => {
+                        if (flipAnimation.test(animation.animationName)) {
+                            finish(animation);
+                        }
+                    });
+                });
+                return;
+            }
+            place.getAnimations({ subtree: true }).forEach((animation) => {
+                if (flipAnimation.test(animation.animationName) && (inside.has(place) || runsIn(animation, inside))) {
+                    finish(animation);
+                }
+            });
+        });
+    } catch (e) {
+        // Where the browser cannot do this, the flips play.
+    }
+}
+
+// Jumps to the end of the flip animations that are running on an element and below it, before
+// the page is painted again. An animation that the page runs on the component is left alone.
+const skipFlips = (el) => {
+    if (el && el.getAnimations) {
+        if (!unfinished.length) {
+            Promise.resolve().then(finishFlips);
+        }
+        unfinished.push(el);
+    }
+}
+
 export default {
     name: 'vue3-flip-countdown',
     emits: ["timeElapsed"],
@@ -83,8 +154,12 @@ export default {
 
         // The root element. It is read from the instance rather than through a template ref:
         // a ref would stop the whole app from mounting where the component is rendered by
-        // another copy of Vue than the one this file imports.
-        const rootElement = () => (instance && instance.proxy ? instance.proxy.$el : null);
+        // another copy of Vue than the one this file imports. The element of what was rendered
+        // comes first: up to Vue 3.2.25, `$el` is something else after hydration in <KeepAlive>.
+        const rootElement = () => {
+            const el = instance && ((instance.subTree && instance.subTree.el) || (instance.proxy && instance.proxy.$el));
+            return el && el.children ? el : null;
+        }
 
         // With two copies of Vue in the app there is no instance here, the hooks below are
         // never called and the cards stay as they are. The page says why.
@@ -180,12 +255,15 @@ export default {
             }
         }
 
-        // Restarts the flip animation of a card.
+        // Plays the flip animation of a card. One that has played before starts over when the
+        // class is taken away, the layout is worked out and the class is put back.
         const flip = (idx) => {
             const el = cardElement(idx);
             if (el) {
-                el.classList.remove('flip');
-                void el.offsetWidth;
+                if (el.classList.contains('flip')) {
+                    el.classList.remove('flip');
+                    void el.offsetWidth;
+                }
                 el.classList.add('flip');
             }
         }
@@ -206,42 +284,21 @@ export default {
             updateTime(3, seconds.value);
         }
 
-        // Jumps to the end of the flip animations that are running on an element and below it.
-        // An animation that the page runs on the component is left alone. Where the browser
-        // cannot do this, the flips play.
-        const skipAnimations = (el) => {
-            if (el && el.getAnimations) {
-                try {
-                    el.getAnimations({ subtree: true }).forEach((animation) => {
-                        if (/^flip(Top|Bottom)-/.test(animation.animationName)) {
-                            animation.finish();
-                        }
-                    });
-                } catch (e) {
-                    // nothing to do
-                }
-            }
-        }
-
         // Time left at the last tick. `timeElapsed` is decided from one tick to the next and
         // starts from zero, as in 0.1.x: it takes a tick that saw time left, then one that sees none.
         let counted = 0;
-        // Set by the timer: the next run of the `now` watcher is a tick.
-        let tick = false;
         // The first tick is over. From then on, the cards only move with the clock.
         let ticked = false;
         let mounted = false;
         let hydrated = false;
 
-        // Works out the time to show and moves the cards to it. At a tick it also emits
-        // `timeElapsed` when a countdown drops to zero: the deadline is reached, or `stop` is
-        // set while time is left. Counting up never emits it, nor does switching to or from it.
-        const update = (isTick) => {
-            if (!date.value) {
-                return;
-            }
-            const left = date.value - now.value;
-            const value = stop.value ? 0 : Math.max(countUp.value ? -left : left, 0);
+        // Works out the time to show at a second and moves the cards to it. At a tick it also
+        // emits `timeElapsed` when a countdown drops to zero: the deadline is reached, or `stop`
+        // is set while time is left. Counting up never emits it, nor does switching to or from it.
+        const update = (isTick, second) => {
+            const left = date.value - second;
+            // No deadline, no time left: `date` is not a number after an invalid deadline.
+            const value = stop.value || !date.value ? 0 : Math.max(countUp.value ? -left : left, 0);
             diff.value = value;
             updateAllCards();
             if (isTick) {
@@ -256,30 +313,27 @@ export default {
 
         // Brings the cards up to date right away, without a flip: when the component is mounted
         // and for what changes before the first tick. 0.1.x showed 00 during that second.
-        // Server-rendered cards are on screen showing 00, so those do flip.
+        // Server-rendered cards are on screen showing 00, so those do flip. `now` is left to
+        // the timer, so that the first tick is the same one that 0.1.x had.
         const showNow = () => {
-            now.value = Math.trunc(new Date().getTime() / 1000);
-            update(false);
+            update(false, Math.trunc(new Date().getTime() / 1000));
             if (!hydrated) {
-                skipAnimations(rootElement());
+                skipFlips(rootElement());
             }
         }
 
         const startTimer = () => {
             interval.value = setInterval(() => {
-                tick = true;
                 now.value = Math.trunc(new Date().getTime() / 1000);
             }, 1000);
         }
 
-        // After the first tick the cards move once a second, with the clock. What changes in
-        // between (a deadline, `stop`, `countUp`) is shown by the next tick, as a new `deadline`
-        // was in 0.1.x.
-        watch(now, () => {
-            const isTick = tick;
-            tick = false;
-            ticked = ticked || isTick;
-            update(isTick);
+        // A tick: the cards move once a second, with the clock. From the first tick on, what
+        // changes in between (a deadline, `stop`, `countUp`) is shown by the next one, as a
+        // new `deadline` was in 0.1.x.
+        watch(now, (second) => {
+            ticked = true;
+            update(true, second);
         });
 
         watch([stop, countUp], () => {
@@ -288,22 +342,29 @@ export default {
             }
         })
 
-        // The countdown follows the deadline prop that changes. A prop that is emptied is not
-        // a new deadline, so the countdown keeps the one it has.
+        const toSeconds = (epoch) => Math.trunc(epoch / 1000);
+
+        // Two values of `deadlineDate` for the same moment: a template that says `new Date(…)`
+        // makes a new object at every render.
+        const sameMoment = (a, b) => a === b || (a != null && b != null && typeof a === 'object' && typeof b === 'object' && +a === +b);
+
+        // The countdown follows the deadline prop that changes: `deadlineISO` before
+        // `deadlineDate` before `deadline`, if more than one does. 0.1.x did not look at the
+        // first two after it was mounted, so those never raise an error here: one that is
+        // emptied, or cannot be read, is passed over and the countdown keeps the deadline it has.
         watch([deadline, deadlineISO, deadlineDate], ([endTime, iso, dateValue], [oldEndTime, oldIso, oldDateValue]) => {
-            let epoch;
-            if (iso !== oldIso && iso) {
-                epoch = Date.parse(iso);
-            } else if (dateValue !== oldDateValue && dateValue != null) {
-                epoch = Date.parse(dateValue);
-            } else if (endTime !== oldEndTime) {
-                epoch = Date.parse(endTime.replace(/-/g, '/'));
-            } else {
-                return;
+            let time = iso && iso !== oldIso ? toSeconds(Date.parse(iso)) : 0;
+            if (!time && dateValue != null && !sameMoment(dateValue, oldDateValue)) {
+                time = toSeconds(Date.parse(dateValue));
             }
-            const time = Math.trunc(epoch / 1000);
+            if (!time && endTime !== oldEndTime) {
+                time = toSeconds(Date.parse(endTime.replace(/-/g, '/')));
+                if (!time) {
+                    throw new Error("Invalid props value, correct the 'deadline'");
+                }
+            }
             if (!time) {
-                throw new Error("Invalid props value, correct the 'deadline'");
+                return;
             }
             date.value = time;
             if (mounted) {
@@ -342,11 +403,21 @@ export default {
 
         // By now the render has put the cards back on screen.
         onUpdated(() => {
-            shownAgain.splice(0).forEach((idx) => skipAnimations(cardElement(idx)));
+            shownAgain.splice(0).forEach((idx) => skipFlips(cardElement(idx)));
+        });
+
+        // <KeepAlive> also calls this hook when the component is mounted, which is not a return.
+        let deactivated = false;
+
+        onDeactivated(() => {
+            deactivated = true;
         });
 
         onActivated(() => {
-            skipAnimations(rootElement());
+            if (deactivated) {
+                deactivated = false;
+                skipFlips(rootElement());
+            }
         });
 
         let seconds = computed(() => {
@@ -363,6 +434,14 @@ export default {
             return Math.trunc(diff.value / 60 / 60 / 24);
         });
 
+        // The ids of the cards. All four end in the same random part, as in 0.1.x.
+        const assignIds = () => {
+            const id = uniqueId();
+            timeData.value.forEach((d, idx) => {
+                d.elementId = `flip-card-${units[idx]}-${id}`;
+            });
+        }
+
         onMounted(() => {
             if (diff.value !== 0) {
                 show.value = true;
@@ -370,22 +449,34 @@ export default {
             mounted = true;
             // Hydration takes over the element of the server; any other mount creates its own.
             hydrated = !!serverEl && serverEl === rootElement();
-            // The ids are not in the first render, so that markup from the server hydrates
-            // without a mismatch. They are put on the elements right here as well, for what
-            // runs before the next render: the first flip, and the mounted hook of the parent.
-            const id = uniqueId();
-            const pieces = [].filter.call(rootElement().children, (el) => el.classList.contains('flip-clock__piece'));
+            // Markup from the server has no ids, and the render that took it over had none
+            // either. They are put on the cards right here, for what runs before the next
+            // render: the first flip, and the mounted hook of the parent.
+            if (!timeData.value[0].elementId) {
+                assignIds();
+            }
+            const scopeId = instance && instance.type && instance.type.__scopeId;
+            const root = rootElement();
+            const pieces = [].filter.call(root ? root.children : [], (el) => el.classList.contains('flip-clock__piece') && (!scopeId || el.hasAttribute(scopeId)));
             timeData.value.forEach((d, idx) => {
-                d.elementId = `flip-card-${units[idx]}-${id}`;
-                if (pieces[idx]) {
+                if (pieces[idx] && pieces[idx].id !== d.elementId) {
                     pieces[idx].id = d.elementId;
                 }
             });
+            // A valid deadline that arrived since the check in onBeforeMount failed.
+            if (!interval.value && date.value) {
+                startTimer();
+            }
             showNow();
         });
 
         // `deadlineISO` wins over `deadlineDate`, which wins over `deadline`.
         onBeforeMount(() => {
+            // Not when markup from the server is about to be taken over: it has no ids, and
+            // the first render in the browser has to match it.
+            if (!serverEl) {
+                assignIds();
+            }
             if (!deadline.value) {
                 throw new Error("Missing props 'deadline'");
             }
