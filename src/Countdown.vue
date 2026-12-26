@@ -164,11 +164,16 @@ export default {
             updateTime(3, seconds.value);
         }
 
-        // Jumps to the end of the flip animations that are running.
+        // Jumps to the end of the flip animations that are running. Where the browser
+        // cannot do that, they simply play.
         const skipAnimations = () => {
             const el = root.value;
             if (el && el.getAnimations) {
-                el.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
+                try {
+                    el.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
+                } catch (e) {
+                    // nothing to do
+                }
             }
         }
 

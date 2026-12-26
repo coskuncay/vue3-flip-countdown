@@ -356,6 +356,32 @@ test('passes the colors and sizes to the stylesheet', async () => {
     assert.equal(value('--74563187'), 'orange')
 })
 
+test('mounts all the same where the animations cannot be skipped', async () => {
+    Element.prototype.getAnimations = () => {
+        throw new Error('not supported')
+    }
+    try {
+        const view = mount({ deadline: text(90) })
+        await nextTick()
+        assert.equal(view.digits(), '00:00:01:30')
+        assert.deepEqual(view.errors, [])
+    } finally {
+        delete Element.prototype.getAnimations
+    }
+})
+
+test('gives the four cards of an instance ids that end in the same UUID', async () => {
+    const views = [mount(), mount()]
+    await nextTick()
+    const ids = (view) => [...view.el.querySelectorAll('.flip-clock__piece')].map((piece) => piece.id)
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    const [first, second] = views.map((view) => ids(view)[0].slice('flip-card-days-'.length))
+
+    assert.match(first, uuid)
+    assert.deepEqual(ids(views[0]), ['days', 'hours', 'minutes', 'seconds'].map((unit) => `flip-card-${unit}-${first}`))
+    assert.notEqual(first, second)
+})
+
 test('stops its timer when it is unmounted', async () => {
     const timers = clock.timers
     const view = mount({ deadline: text(3) })
